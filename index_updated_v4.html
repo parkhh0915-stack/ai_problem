@@ -1,0 +1,2094 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="고령운전자를 위한 운전 건강검진 시뮬레이터 프로토타입">
+<style>
+/* 기본 설정 (Claude 아티팩트에서 자동으로 붙던 설정을 파일 안에 넣음) */
+:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;font:14px system-ui,-apple-system,"Segoe UI",sans-serif}
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
+<title>안심운전 검사</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap">
+<style>
+/* 레이아웃: 화면 하나씩 전환되는 단계형 앱, 큰 글씨·높은 대비(고령자 고려), 도로표지 노란색을 강조색으로 */
+:root{
+  --bg:#F2F5F9; --surface:#FFFFFF; --ink:#14213D; --muted:#46546E; --line:#C7D0DD;
+  --accent:#F2A900; --accent-ink:#14213D;
+  --good:#1D7537; --warn:#9A5800; --bad:#B42318;
+  --font:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0D1422; --surface:#162135; --ink:#EEF2F8; --muted:#AAB5C9; --line:#2E3C57;
+  --accent:#FFC23D; --accent-ink:#14213D; --good:#5DC47B; --warn:#F3A93F; --bad:#FF7B6B; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0D1422; --surface:#162135; --ink:#EEF2F8; --muted:#AAB5C9; --line:#2E3C57;
+  --accent:#FFC23D; --accent-ink:#14213D; --good:#5DC47B; --warn:#F3A93F; --bad:#FF7B6B; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:22px;line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:960px;margin:0 auto;padding-block:20px 48px;display:flex;flex-direction:column;gap:20px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:3px solid var(--ink);padding-bottom:12px}
+.brand{font-weight:900;font-size:28px;display:flex;align-items:center;gap:10px}
+.sign{width:34px;height:34px;background:var(--accent);transform:rotate(45deg);border:3px solid var(--ink);border-radius:4px;flex:none}
+.step{font-size:18px;color:var(--muted);font-weight:700}
+h1{font-size:40px;line-height:1.25;margin:0;text-wrap:balance;font-weight:900}
+h2{font-size:30px;margin:0;text-wrap:balance;font-weight:900}
+h3{font-size:24px;margin:0;font-weight:700}
+p{margin:0;max-width:40em}
+.muted{color:var(--muted)}
+section{display:flex;flex-direction:column;gap:20px}
+.panel{background:var(--surface);border:2px solid var(--line);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:12px}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.list li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.list li:last-child{border-bottom:0}
+.tag{font-size:17px;font-weight:700;padding:3px 12px;border-radius:999px;border:2px solid currentColor;white-space:nowrap}
+.tag.ok{color:var(--good)} .tag.wait{color:var(--muted)}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+button{font:inherit;font-weight:700;font-size:24px;min-height:64px;padding:10px 28px;border-radius:10px;cursor:pointer;
+  border:3px solid var(--ink);background:var(--surface);color:var(--ink)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent-ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible{outline:4px solid var(--accent);outline-offset:3px}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.key{display:flex;align-items:center;gap:14px}
+kbd{font-family:var(--font);font-weight:900;font-size:28px;min-width:62px;height:62px;display:inline-grid;place-items:center;
+  border:3px solid var(--ink);border-bottom-width:7px;border-radius:10px;background:var(--surface);flex:none}
+.note{font-size:18px;color:var(--muted)}
+/* 주행 화면 */
+.hud{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.instr{font-size:26px;font-weight:900;min-width:0}
+.meters{display:flex;gap:16px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.stage{position:relative;width:100%;max-width:960px;aspect-ratio:4/3;max-height:72vh;margin-inline:auto;border:3px solid var(--ink);border-radius:10px;overflow:hidden;background:#A9CFEA}
+#view3d,#view3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.minimap{position:absolute;top:10px;right:10px;width:28%;aspect-ratio:4/3;border:3px solid #FFFFFF;border-radius:8px;display:block;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.stage.no3d .minimap{inset:0;width:100%;height:100%;border:0;border-radius:0}
+.stage.no3d .alert{position:absolute;left:0;right:0;top:0;padding:10px;background:rgba(180,35,24,.92);color:#FFFFFF;font-size:32px;font-weight:900;text-align:center}
+.count{position:absolute;inset:0;display:grid;place-items:center;font-size:160px;font-weight:900;color:#FFFFFF;background:rgba(13,20,34,.45);text-shadow:0 4px 12px rgba(0,0,0,.5)}
+.stage.warn{border-color:#FF3B30;box-shadow:0 0 0 6px #FF3B30}
+.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button.tool{min-height:48px;font-size:18px;padding:6px 16px;border-width:2px}
+button.tool[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.yn{display:flex;gap:8px}
+.yn button{min-height:56px;min-width:84px;font-size:22px;padding:6px 18px}
+.yn button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent-ink)}
+.support{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.support li{padding-left:22px;position:relative}
+.support li::before{content:"";position:absolute;left:0;top:.6em;width:10px;height:10px;background:var(--accent);transform:rotate(45deg)}
+html.big section:not(#drive),html.big .bar{zoom:1.18}
+html.big .instr{font-size:32px}
+.rearcam{position:absolute;inset:0;pointer-events:none}
+.rearcam svg{position:absolute;inset:0;width:100%;height:100%}
+.rearcam span{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(20,33,61,.88);color:#FFFFFF;font-weight:700;padding:6px 14px;border-radius:8px;white-space:nowrap}
+.stage.rear /* 운전석 화면 */
+.wx,.cockpit{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block}
+.minimap{left:64.4%;top:77.4%;right:auto;width:24.6%;height:18.6%;aspect-ratio:auto;border:0;border-radius:4px;box-shadow:none}
+.stage.rear .cockpit{display:none}
+.stage.rear .minimap{left:auto;right:10px;top:10px;width:26%;height:auto;aspect-ratio:4/3;border:3px solid #FFFFFF;border-radius:8px}
+.stage.no3d .cockpit{display:none}
+.stage.no3d .minimap{inset:0;left:0;top:0;width:100%;height:100%;border:0;border-radius:0}
+#wipers{display:none}
+.cockpit.wiping #wipers{display:inline}
+.wiper{stroke:#0A0B0D;stroke-width:5;stroke-linecap:round;transform-box:view-box;animation:wipe 1.7s ease-in-out infinite}
+@keyframes wipe{0%,100%{transform:rotate(0)}50%{transform:rotate(-112deg)}}
+.glare{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 44% 40%,#FFFFFF 0,#FFFFFF 35%,rgba(255,250,232,.9) 62%,rgba(255,244,214,.7) 100%)}
+.edgeflash{position:absolute;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 70px 26px var(--ef,#FF2A2A)}
+.notice{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);background:rgba(20,33,61,.92);color:#FFFFFF;font-size:30px;font-weight:900;padding:14px 26px;border-radius:12px;text-align:center;max-width:90%}
+.rbadge{position:absolute;left:14px;top:14px;width:84px;height:84px;border-radius:14px;background:#FF3B30;color:#FFFFFF;font-size:60px;font-weight:900;display:grid;place-items:center;border:4px solid #FFFFFF}
+.rtitle{position:absolute;left:110px;top:22px;background:rgba(20,33,61,.88);color:#FFFFFF;font-size:22px;font-weight:900;padding:6px 14px;border-radius:8px}
+.rmove{position:absolute;left:50%;top:44%;transform:translateX(-50%);color:#FFFFFF;font-size:34px;font-weight:900;text-shadow:0 2px 8px #000;animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.4}}
+.sensorbox{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:rgba(20,33,61,.9);color:#FFFFFF;font-weight:700;font-size:20px;padding:8px 16px;border-radius:10px;white-space:nowrap}
+.sensor{display:flex;gap:5px;align-items:flex-end}
+.sensor i{display:block;width:14px;border-radius:3px;background:#3A4556}
+.sensor i:nth-child(1){height:12px}.sensor i:nth-child(2){height:18px}.sensor i:nth-child(3){height:24px}.sensor i:nth-child(4){height:30px}
+.sensor i.on:nth-child(1){background:#34C759}.sensor i.on:nth-child(2){background:#FFD43B}.sensor i.on:nth-child(3){background:#FF9500}.sensor i.on:nth-child(4){background:#FF3B30}
+.count{align-content:center;gap:4px}
+.count>div{text-align:center}
+.countsub{font-size:30px;margin-top:6px}
+@media (max-width:520px){.rbadge{width:56px;height:56px;font-size:38px}.rtitle{left:80px;font-size:16px}.notice{font-size:20px}.rmove{font-size:24px}.sensorbox{font-size:15px}.countsub{font-size:20px}}
+@media (prefers-reduced-motion:reduce){.wiper,.rmove{animation:none}}
+.evidence h4{margin:0;font-size:22px}
+.evidence .why{color:var(--muted)}
+.evidence .ev{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.evidence .src{font-size:17px;color:var(--muted)}
+.evidence a{color:var(--ink);text-decoration-color:var(--accent);text-decoration-thickness:3px;text-underline-offset:3px}
+.ptag{position:absolute;left:10px;top:10px;background:rgba(20,33,61,.88);color:#FFFFFF;font-weight:700;padding:6px 14px;border-radius:8px}
+.pedals{display:grid;grid-template-columns:1fr 1.3fr;gap:14px}
+.pedal{min-height:92px;font-size:28px;user-select:none;-webkit-user-select:none;touch-action:none}
+.pedal.brake{border-color:var(--bad);color:var(--bad)}
+.pedal.gas{border-color:var(--good);color:var(--good)}
+.pedal.on{background:var(--ink);color:var(--surface)}
+/* 결과 */
+.grade{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.badge{width:120px;height:120px;border-radius:50%;display:grid;place-items:center;font-size:56px;font-weight:900;border:6px solid currentColor;flex:none}
+.g-high{color:var(--good)} .g-mid{color:var(--warn)} .g-low{color:var(--bad)}
+.score{font-size:48px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.1}
+table{border-collapse:collapse;width:100%;font-size:20px}
+.tablewrap{overflow-x:auto}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-size:17px}
+td.num{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.fb{display:flex;flex-direction:column;gap:6px}
+.fb .plus::before{content:"잘한 점 · ";font-weight:900;color:var(--good)}
+.fb .minus::before{content:"개선할 점 · ";font-weight:900;color:var(--bad)}
+.disclaimer{font-size:17px;color:var(--muted);border-top:2px solid var(--line);padding-top:12px}
+.edu li{display:block}
+@media (max-width:520px){body{font-size:19px}h1{font-size:30px}h2{font-size:25px}button{font-size:20px}.instr{font-size:21px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<style>.badge{min-width:96px;white-space:nowrap;font-size:30px} select:focus{outline:3px solid #2563eb} fieldset{min-width:0}</style></head>
+<body>
+<div class="wrap">
+  <header class="bar">
+    <div class="brand"><span class="sign" aria-hidden="true"></span>안심운전 검사</div>
+    <div class="tools">
+      <span class="step" id="stepLabel">시작</span>
+      <button class="tool" id="btnBig" aria-pressed="false">글자 크게</button>
+      <button class="tool" id="btnVoice" aria-pressed="true">음성 안내 켜짐</button>
+      <button class="tool" id="btnSfx" aria-pressed="true">효과음 켜짐</button>
+    </div>
+  </header>
+
+  <!-- 1. 시작 화면 -->
+  <section id="home">
+    <h1>운전 건강검진으로<br>내 운전 습관을 확인해 보세요</h1>
+    <p class="muted">위험한 상황 4가지를 화면에서 체험하고, 점수에 따라 상·중·하 등급과 맞춤 교육을 안내받습니다.</p>
+    <div class="panel">
+      <h3>검사 상황</h3>
+      <ul class="list" id="scenarioList"></ul>
+    </div>
+    <div class="btns"><button class="primary" id="btnStart">검사 시작</button></div>
+    <p class="note">시연용 프로토타입입니다. 개인정보를 저장하지 않으며, 결과는 이 화면에만 표시됩니다.</p>
+  </section>
+
+  <!-- 2. 조작법 -->
+  <section id="guide" hidden>
+    <h2>조작 방법</h2>
+    <div class="panel keys">
+      <div class="key"><kbd>↑</kbd><div><b>가속 페달</b><br><span class="muted">누르는 동안 앞으로 갑니다</span></div></div>
+      <div class="key"><kbd>↓</kbd><div><b>브레이크 페달</b><br><span class="muted">누르는 동안 속도가 줄어듭니다</span></div></div>
+    </div>
+    <p class="muted">운전석에 앉은 시점으로 진행됩니다. 날씨(맑음·비·눈·안개)는 검사할 때마다 무작위로 바뀌고, 비나 눈이 오면 길이 미끄러워 멈추는 거리가 길어집니다. 핸들은 자동으로 돌려 주니 속도만 조절하면 됩니다. 가운데 화면의 내비 지도에서 내 차(노란색) 위치를 볼 수 있습니다. 키보드가 없으면 화면 아래 페달 버튼을 누르세요.</p>
+    <div class="btns"><button class="primary" id="btnGuideNext">다음</button></div>
+  </section>
+
+  <!-- 2-1. 건강 자가 점검 (저장하지 않음) -->
+  <section id="check" hidden>
+    <h2>운전 전 건강 자가 점검</h2>
+    <p class="muted">해당하는 것에 "예"를 눌러 주세요. 점수에는 들어가지 않고, 결과 화면에서 맞춤 건강 안내에만 쓰입니다.</p>
+    <div class="panel"><ul class="list" id="checkList"></ul></div>
+    <div class="btns"><button class="primary" id="btnCheckNext">다음</button></div>
+  </section>
+
+  <!-- 3. 상황 안내 -->
+  <section id="intro" hidden>
+    <h2 id="introTitle"></h2>
+    <div class="panel">
+      <p id="introDesc"></p>
+      <p class="muted" id="introTask"></p>
+    </div>
+    <p class="note" id="introMsg"></p>
+    <div class="btns">
+      <button id="btnPractice">연습 주행</button>
+      <button class="primary" id="btnGo">검사 시작</button>
+    </div>
+  </section>
+
+  <!-- 4. 주행 -->
+  <section id="drive" hidden>
+    <div class="hud">
+      <div class="instr" id="instr" aria-live="polite"></div>
+      <div class="meters"><span id="gear">기어 D</span><span id="spd">0 km/h</span><span id="tmr">60초</span></div>
+    </div>
+    <div class="stage" id="stage">
+      <div id="view3d" aria-label="운전석 시점 화면"></div>
+      <canvas id="wx" class="wx" aria-hidden="true"></canvas>
+      <!-- 운전석: 룸미러, 기둥, 사이드미러, 대시보드, 계기판, 핸들 -->
+      <svg class="cockpit" id="cockpit" viewBox="0 0 800 600" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="gDash" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B2F36"/><stop offset="1" stop-color="#101216"/></linearGradient>
+          <linearGradient id="gRoof" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0C0E11"/><stop offset="1" stop-color="#1D2026"/></linearGradient>
+          <radialGradient id="gGauge"><stop offset="0" stop-color="#151A22"/><stop offset="1" stop-color="#05070A"/></radialGradient>
+          <linearGradient id="gGlass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5E7186"/><stop offset="1" stop-color="#28323D"/></linearGradient>
+        </defs>
+        <g id="wipers">
+          <line class="wiper" x1="210" y1="446" x2="455" y2="446" style="transform-origin:210px 446px"/>
+          <line class="wiper" x1="500" y1="448" x2="745" y2="448" style="transform-origin:500px 448px;animation-delay:.1s"/>
+        </g>
+        <path d="M0 0H800V30Q400 54 0 30Z" fill="url(#gRoof)"/>
+        <path d="M0 24L74 30L20 310L0 345Z" fill="#14171B"/>
+        <path d="M800 24L726 30L780 310L800 345Z" fill="#14171B"/>
+        <rect x="395" y="0" width="10" height="22" fill="#14171B"/>
+        <rect x="300" y="17" width="200" height="58" rx="17" fill="#14171B"/>
+        <rect x="307.5" y="23.5" width="185" height="45" rx="11" fill="none" stroke="#3A414B" stroke-width="2"/>
+        <path d="M6 404Q8 366 52 362Q98 360 100 394Q102 428 56 432Q8 434 6 404Z" fill="url(#gGlass)" stroke="#14171B" stroke-width="8"/>
+        <path d="M794 404Q792 366 748 362Q702 360 700 394Q698 428 744 432Q792 434 794 404Z" fill="url(#gGlass)" stroke="#14171B" stroke-width="8"/>
+        <path d="M0 452Q200 418 400 422Q600 418 800 452V600H0Z" fill="url(#gDash)"/>
+        <path d="M0 452Q200 418 400 422Q600 418 800 452" stroke="#40464F" stroke-width="2" fill="none"/>
+        <path d="M150 474Q282 426 414 474L404 566H160Z" fill="#0B0D10"/>
+        <circle cx="235" cy="512" r="41" fill="url(#gGauge)" stroke="#2E343C" stroke-width="3"/>
+        <g id="ckTicks" stroke="#C9D2DC" stroke-width="1.6"></g>
+        <text id="ckSpd" x="235" y="533" fill="#F2F4F7" font-size="15" font-weight="700" text-anchor="middle" font-family="system-ui">0</text>
+        <text x="235" y="545" fill="#8C98A6" font-size="7.5" text-anchor="middle" font-family="system-ui">km/h</text>
+        <line id="ckNeedle" x1="235" y1="512" x2="235" y2="478" stroke="#FF5A3C" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="235" cy="512" r="4" fill="#FF5A3C"/>
+        <circle cx="330" cy="512" r="41" fill="url(#gGauge)" stroke="#2E343C" stroke-width="3"/>
+        <text x="330" y="490" fill="#8C98A6" font-size="8" text-anchor="middle" font-family="system-ui">기어</text>
+        <text id="ckGear" x="330" y="521" fill="#F2F4F7" font-size="30" font-weight="900" text-anchor="middle" font-family="system-ui">D</text>
+        <text id="ckWx" x="330" y="540" fill="#9FC1E0" font-size="10" text-anchor="middle" font-family="'Noto Sans KR',system-ui">맑음</text>
+        <rect x="438" y="458" width="62" height="18" rx="5" fill="#0B0D10"/>
+        <rect x="730" y="462" width="56" height="18" rx="5" fill="#0B0D10"/>
+        <rect x="513" y="460" width="204" height="118" rx="10" fill="#06080A" stroke="#2E343C" stroke-width="3"/>
+        <g id="ckWheel">
+          <circle cx="280" cy="610" r="150" fill="none" stroke="#1B1E23" stroke-width="28"/>
+          <circle cx="280" cy="610" r="163" fill="none" stroke="#2C3038" stroke-width="2"/>
+          <path d="M136 612Q206 566 248 594M424 612Q354 566 312 594" stroke="#1B1E23" stroke-width="22" fill="none" stroke-linecap="round"/>
+          <circle cx="280" cy="606" r="36" fill="#1B1E23"/>
+          <ellipse cx="280" cy="600" rx="15" ry="8" fill="none" stroke="#8C95A1" stroke-width="2"/>
+          <ellipse cx="152" cy="534" rx="19" ry="27" fill="#D6A57E" transform="rotate(-38 152 534)"/>
+          <ellipse cx="408" cy="534" rx="19" ry="27" fill="#D6A57E" transform="rotate(38 408 534)"/>
+        </g>
+      </svg>
+      <canvas id="cv" class="minimap" width="800" height="600" aria-label="내비게이션 지도"></canvas>
+      <div class="glare" id="glare"></div>
+      <div class="edgeflash" id="edgeflash"></div>
+      <div class="rearcam" id="rearcam" hidden aria-hidden="true">
+        <svg viewBox="0 0 400 300" preserveAspectRatio="none">
+          <path d="M70 300Q120 205 236 150" stroke="#FFD43B" stroke-width="4" fill="none"/>
+          <path d="M330 300Q322 210 330 150" stroke="#FFD43B" stroke-width="4" fill="none"/>
+          <path d="M98 252L326 252" stroke="#FF3B30" stroke-width="5"/>
+          <path d="M136 200L323 200" stroke="#FFD43B" stroke-width="4"/>
+          <path d="M236 150L330 150" stroke="#34C759" stroke-width="4"/>
+        </svg>
+        <div class="rbadge">R</div>
+        <div class="rtitle">후진 중 · 후방 카메라</div>
+        <div class="rmove" id="rmove" hidden>▼ 뒤로 가는 중</div>
+        <div class="sensorbox"><div class="sensor" id="sensor"><i></i><i></i><i></i><i></i></div><span id="sensorTxt">뒤쪽 장애물 없음</span></div>
+      </div>
+      <div class="notice" id="notice" hidden></div>
+      <div class="alert" id="alert" hidden></div>
+      <div class="count" id="count" hidden><div id="countNum"></div><div id="countSub" class="countsub"></div></div>
+      <div class="ptag" id="practiceTag" hidden>연습 주행</div>
+    </div>
+    <div class="pedals">
+      <button class="pedal brake" id="pBrake">브레이크 ↓</button>
+      <button class="pedal gas" id="pGas">가속 ↑</button>
+    </div>
+  </section>
+
+  <!-- 5. 결과 -->
+  <section id="result" hidden>
+    <h2>검사 결과</h2>
+    <div class="panel grade" id="gradeBox"></div>
+    <div class="panel">
+      <h3>상황별 결과</h3>
+      <div class="tablewrap"><table id="resTable"></table></div>
+    </div>
+    <div class="panel" id="followUp"></div>
+    <div class="panel" id="health" hidden></div>
+    <div class="panel evidence" id="evidence" hidden></div>
+    <div class="btns">
+      <button class="primary" id="btnEdu">교육 보기 및 재평가</button>
+      <button id="btnHome">처음으로</button>
+    </div>
+    <p class="disclaimer">이 결과는 시연용 기준에 따른 것으로 실제 운전 능력을 판정하지 않습니다.</p>
+  </section>
+
+  <!-- 6. 교육 -->
+  <section id="edu" hidden>
+    <h2>교육 및 재평가</h2>
+    <p class="muted">점수가 낮은 상황부터 보여 줍니다. 상황별 교육과 이해도 확인을 완료한 뒤 재평가하세요.</p>
+    <div id="eduWrap" style="display:flex;flex-direction:column;gap:20px"></div>
+    <div class="btns"><button id="btnBackRes">결과로 돌아가기</button></div>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* =========================================================
+   설정값 (팀원이 수정하는 곳) — 모든 기준은 시연용 임의 값
+   거리 단위: 화면 픽셀(px), 시간 단위: 초
+   ========================================================= */
+const CONFIG = {
+  grade: { high: 80, mid: 50 },          // 양호: 80 이상, 주의: 50~79, 위험: 50 미만
+  reaction: { full: 1.0, mid: 1.5, low: 2.0 }, // 반응시간 구간
+  collisionPenalty: 50,                  // 충돌 시 감점
+  car: { accel: 110, brake: 330, drag: 22, maxSpeed: 150 }, // 내 차 성능
+  kmhPerPx: 0.27,                         // 화면 속도 → km/h 표시 변환
+  showMinimap: true,                     // 가운데 화면 내비 지도 표시 여부
+  weatherRandom: true,                   // 날씨(맑음·비·눈·안개)를 검사마다 무작위로
+  s1: {
+    safeGap: 3.0,     // 맞은편 차로에 들어가는 순간, 맞은편 차 도착까지 이 시간 이상이면 만점
+    okGap: 2.0,       // 이 시간 이상이면 부분 점수
+    spawnY: -1200,    // 맞은편 차가 생기는 위치 (멀리서부터 보이도록)
+    lead: 5,          // 시작할 때 이미 다가오고 있는 시간(초)
+    oncomingSpeed: 200,   // 맞은편 차 속도 (약 60km/h)
+    platoon: [0, 2.8, 5.6], // 맞은편 차 무리(출발 시각) — 3대씩 2.8초 간격
+    period: 15,       // 무리 반복 간격(초) → 무리 사이 약 10초의 빈틈이 안전한 진입 기회
+    pedAfter: 10,     // 좌회전을 마치고 이만큼(px) 더 간 뒤 보행자 등장 (맞은편 차와 겹치지 않게)
+    pedSpeed: 65,
+    timeLimit: 60
+  },
+  s2: {
+    leadSpeed: 200,     // 앞차 최고 속도 (60km/h)
+    maxSpeed: 240,      // 이 상황에서 내 차 최고 속도 (72km/h)
+    startGap: 160,      // 시작할 때 앞차까지 거리
+    maxGap: 560,        // 이보다 멀리 떨어지면 앞차가 기다려 줌
+    brakeAt: 12,        // 출발 후 이 시간이 지나면 앞차 급정거
+    leadDecel: 320,     // 앞차가 멈추는 세기
+    safeHeadway: 2.0,   // 따라갈 때 앞차와 시간 간격 2초 이상이면 만점 (2초 규칙)
+    okHeadway: 1.2,     // 이 이상이면 부분 점수
+    safeStop: 20,       // 멈췄을 때 앞차와 이 거리(px, 약 1.5m) 이상이면 만점
+    okStop: 6,          // 이 이상이면 부분 점수 (약 0.5m)
+    timeLimit: 50
+  },
+  s3: {
+    trigDist: 180,      // 내 차 앞부분이 횡단보도에서 이 거리(px)만큼 남았을 때 보행자 등장
+    pedSpeed: 60,
+    safeKmh: 30,        // 보행자가 나오기 직전 속도가 30km/h 이하면 만점
+    okKmh: 37,          // 이하면 부분 점수
+    side: "right",      // 처음 검사: 오른쪽 트럭 뒤에서 보행자 (재평가 때 왼쪽/오른쪽 무작위)
+    night: false,       // 처음 검사: 낮 (재평가 때 낮/밤 무작위)
+    timeLimit: 45
+  },
+  s4: {
+    hazA: 40,           // 후진을 이만큼(px) 했을 때 뒤쪽에 보행자 등장
+    pedSpeed: 32,
+    side: "right",      // 처음 검사: 주차된 차 사이에서 (재평가 때 무작위)
+    surgeGap: 220,      // 출구 차단기까지 이 거리(px) 남았을 때 급가속 발생
+    surgeAccel: 260,    // 급가속 세기
+    surgeMax: 100,      // 급가속 최고 속도 (약 30km/h)
+    safeKmh: 10,        // 전진 저속 교육용 설정. 법정 제한속도 아님
+    okKmh: 15,
+    reverseSafeKmh: 5, reverseOkKmh: 8, // 후진 교육용 목표. 임상·적격성 기준 아님
+    reverseAccel: 18, reverseMaxKmh: 12,
+    timeLimit: 60
+  },
+  s5: {
+    glareAt: 500,       // 이만큼 달린 뒤 상향등 차가 다가옴
+    oncSpeed: 180,
+    pedDist: 330,       // 눈부심이 시작될 때 보행자까지 거리
+    pedSpeed: 24,
+    sirenDelay: 3,      // 보행자가 지나간 뒤 구급차가 오기까지(초)
+    ambSpeed: 270,
+    yieldFast: 4,       // 구급차가 나타나고 4초 안에 멈추면 만점
+    muffleHz: 380,      // 난청 재현: 이 주파수보다 높은 소리를 줄임
+    maxSpeed: 170,
+    timeLimit: 70
+  }
+};
+
+/* ---------- 상황 정의 ---------- */
+const SCENARIOS = [
+  { id: 1, name: "① 비보호 교차로 좌회전", ready: true,
+    desc: "맞은편에서 차가 다가오는 교차로에서 좌회전합니다. 좌회전하는 도중 들어가려는 길의 횡단보도에 보행자가 나타납니다.",
+    task: "맞은편 차가 모두 지나가 멀리까지 비었을 때 ↑로 좌회전하세요. 보행자가 보이면 횡단보도 앞에서 멈추고, 다 건널 때까지 기다리세요.",
+    edu: ["맞은편 차의 속도와 거리를 보고, 충분한 간격이 있을 때만 진입합니다.",
+          "비보호 좌회전은 직진 차가 우선입니다. 애매하면 기다립니다.",
+          "좌회전으로 들어갈 길의 횡단보도를 미리 확인합니다.",
+          "맞은편 차와 보행자를 한 번에 보기 어려우므로, 진입 전 속도를 충분히 낮춥니다."],
+    retest: "맞은편 차의 속도, 교통량, 보행자가 나오는 시점이 바뀝니다." },
+  { id: 2, name: "② 전방 차량 급정거", ready: true,
+    desc: "직선 도로에서 파란 앞차를 따라 달립니다. 얼마 뒤 앞차가 갑자기 브레이크를 밟아 멈춥니다.",
+    task: "↑로 앞차를 따라가되 안전거리를 넉넉히 두세요. 앞차의 빨간 브레이크등이 켜지면 바로 ↓를 눌러 멈추세요.",
+    edu: ["앞차와 2초 이상 간격을 둡니다. 앞차가 지나간 가로수를 내 차가 지날 때까지 '하나, 둘'을 세어 보세요.",
+          "앞차 브레이크등뿐 아니라 그 앞 상황까지 멀리 내다봅니다.",
+          "속도가 빠를수록 멈추는 데 필요한 거리가 길어집니다.",
+          "방어운전: 앞차가 언제든 멈출 수 있다고 생각하고 운전합니다."],
+    retest: "앞차의 속도, 급정거하는 시점과 세기가 바뀝니다." },
+  { id: 3, name: "③ 횡단보도 보행자 출현", ready: true,
+    desc: "길가에 차가 주차된 도로를 달리다 횡단보도를 지납니다. 횡단보도 앞에는 큰 트럭이 서 있습니다.",
+    task: "↑로 주행하세요. 횡단보도에 가까워지면 속도를 줄이고, 보행자가 보이면 횡단보도 앞에서 멈춰 내 차로를 다 지날 때까지 기다리세요.",
+    edu: ["횡단보도가 보이면 미리 속도를 줄입니다.",
+          "보행자가 건너고 있거나 건너려고 하면 정지선 앞에서 멈춥니다. 보행자 보호는 운전자의 의무입니다.",
+          "주차된 차나 큰 트럭 뒤에서 사람이 나올 수 있으니 사각지대를 살핍니다.",
+          "밤에는 보행자가 잘 보이지 않으므로 낮보다 더 천천히 달립니다."],
+    retest: "보행자가 나오는 방향(오른쪽·왼쪽)과 시야 조건(낮·밤)이 바뀝니다." },
+  { id: 4, name: "④ 주차장 후진 중 페달 오조작", ready: true,
+    desc: "주차장에서 후진으로 주차 칸을 빠져나온 뒤 출구로 갑니다. 후진하는 동안 화면은 후방 카메라로 바뀝니다.",
+    task: "기어는 R(후진)입니다. ↑로 천천히 후진하세요. 뒤에 사람이 보이거나 차가 갑자기 빨라지는 등 어떤 돌발 상황에서도 브레이크는 ↓입니다.",
+    edu: ["오른발 뒤꿈치를 브레이크 페달 앞에 두고, 가속할 때만 발끝을 돌리는 자세를 익힙니다.",
+          "차가 갑자기 빨라지면 당황하지 말고 브레이크(↓)를 끝까지 세게 밟습니다.",
+          "주차장에서는 사람 걸음 정도(시속 10km 안팎)로 천천히 움직입니다.",
+          "후진할 때는 후방 카메라와 거울을 함께 보고, 주차된 차 사이에서 나오는 사람을 조심합니다."],
+    retest: "보행자가 나오는 위치와 걷는 속도, 급가속이 생기는 지점이 바뀝니다." },
+  { id: 5, name: "⑤ 눈부심과 잘 안 들리는 사이렌", ready: true,
+    desc: "밤길을 달립니다. 맞은편 차의 강한 불빛에 앞이 안 보이는 순간과, 뒤에서 다가오는 구급차에 대응합니다. 이 상황은 귀가 잘 안 들리는 상태를 재현해 모든 소리가 작고 먹먹하게 들립니다.",
+    task: "↑로 40km/h 정도로 주행하세요. 불빛에 앞이 안 보이면 바로 속도를 줄이세요. 백미러를 자주 보고, 구급차 불빛이 보이면 ↓로 멈춰 길을 비켜 주세요.",
+    edu: ["맞은편 불빛에 눈이 부시면 불빛을 똑바로 보지 말고 오른쪽 도로 가장자리를 보며 속도를 줄입니다.",
+          "불빛이 겹치는 곳에서는 사람이 사라진 것처럼 보이는 '증발 현상'이 생깁니다. 밤에는 더 천천히 달립니다.",
+          "귀가 잘 안 들리면 사이렌을 늦게 알아챕니다. 백미러와 사이드미러를 자주 보고, 경광등 불빛이 보이면 오른쪽으로 비켜 멈춥니다.",
+          "청력이 걱정되면 검사를 받고, 운전 중에는 라디오 소리를 줄입니다."],
+    retest: "불빛이 나타나는 시점, 보행자 위치, 구급차가 오는 시점이 바뀝니다." }
+];
+
+/* ---------- 화면 전환 ---------- */
+const $ = id => document.getElementById(id);
+const SCREENS = ["home", "guide", "check", "intro", "drive", "result", "edu"];
+const STEP_NAMES = { home: "시작", guide: "조작 방법", check: "자가 점검", intro: "상황 안내", drive: "주행 중", result: "결과", edu: "교육" };
+function show(name) {
+  SCREENS.forEach(s => $(s).hidden = s !== name);
+  $("stepLabel").textContent = STEP_NAMES[name];
+  window.scrollTo(0, 0);
+  if (name !== "drive") stopSpeak();
+}
+
+/* ---------- 고령자 배려 기능: 음성 안내, 글자 크게 ---------- */
+// 브라우저 저장소는 이 기기에서 설정을 기억하는 용도로만 사용 (실패해도 동작)
+const pref = { voice: true, big: false };
+try { Object.assign(pref, JSON.parse(localStorage.getItem("sdc-pref") || "{}")); } catch (e) {}
+function savePref() { try { localStorage.setItem("sdc-pref", JSON.stringify(pref)); } catch (e) {} }
+function applyPref() {
+  document.documentElement.classList.toggle("big", pref.big);
+  $("btnBig").setAttribute("aria-pressed", pref.big);
+  $("btnVoice").setAttribute("aria-pressed", pref.voice);
+  $("btnVoice").textContent = pref.voice ? "음성 안내 켜짐" : "음성 안내 꺼짐";
+}
+function speak(text) {
+  if (!pref.voice) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "ko-KR"; u.rate = 0.9;           // 조금 천천히 읽기
+    speechSynthesis.speak(u);
+  } catch (e) { /* 음성을 지원하지 않으면 화면 글자로만 안내 */ }
+}
+function stopSpeak() { try { speechSynthesis.cancel(); } catch (e) {} }
+$("btnBig").onclick = () => { pref.big = !pref.big; savePref(); applyPref(); size3D(); };
+$("btnVoice").onclick = () => { pref.voice = !pref.voice; savePref(); applyPref(); if (!pref.voice) stopSpeak(); else speak("음성 안내를 켰습니다."); };
+// 속도계 눈금 (0~120km/h)
+(() => {
+  let h = "";
+  for (let k = 0; k <= 12; k++) {
+    const a = (-120 + k * 20) * Math.PI / 180, r1 = k % 2 ? 34 : 31, r2 = 38;
+    h += `<line x1="${(235 + r1 * Math.sin(a)).toFixed(1)}" y1="${(512 - r1 * Math.cos(a)).toFixed(1)}" x2="${(235 + r2 * Math.sin(a)).toFixed(1)}" y2="${(512 - r2 * Math.cos(a)).toFixed(1)}"/>`;
+  }
+  $("ckTicks").innerHTML = h;
+})();
+$("btnSfx").onclick = () => {
+  SND.on = !SND.on; if (!SND.on) SND.silence(); else SND.ensure();
+  $("btnSfx").setAttribute("aria-pressed", SND.on); $("btnSfx").textContent = SND.on ? "효과음 켜짐" : "효과음 꺼짐";
+};
+applyPref();
+
+/* ---------- 건강 자가 점검 (점수와 무관, 저장하지 않음) ---------- */
+const CHECKS = [
+  { id: "glare", q: "밤에 맞은편 차 불빛이 번지거나 눈부셔서 앞이 잘 안 보인다",
+    a: "눈부심과 빛 번짐이 심하면 안과 검진을 받아 보세요. 백내장처럼 치료하면 나아지는 경우가 있습니다. 당분간 야간 운전은 줄이는 것이 좋습니다." },
+  { id: "hearing", q: "경적이나 사이렌 소리를 늦게 알아차린 적이 있다",
+    a: "청력 검사를 받아 보세요. 보청기 지원 여부는 거주지 보건소나 주민센터에 문의할 수 있습니다. 운전 중에는 라디오 소리를 줄여 주세요." },
+  { id: "neck", q: "고개를 돌려 뒤나 옆을 확인하기가 힘들다",
+    a: "후방 카메라와 사각지대 경고 장치가 도움이 됩니다. 차로를 바꾸기 전에는 거울을 두 번 확인하세요." },
+  { id: "med", q: "졸음이 오거나 어지러운 약을 먹고 있다",
+    a: "운전하기 전에 의사나 약사에게 약이 운전에 영향을 주는지 물어보세요." },
+  { id: "memory", q: "익숙한 길에서 헷갈리거나 깜빡하는 일이 늘었다",
+    a: "가까운 치매안심센터에서 인지 검사를 받아 볼 수 있습니다. 일찍 확인할수록 대처할 수 있는 방법이 많습니다." }
+];
+const selfCheck = {};
+function renderCheck() {
+  $("checkList").innerHTML = CHECKS.map(c => `
+    <li><span style="min-width:0;flex:1 1 300px">${c.q}</span>
+      <span class="yn" role="group" aria-label="${c.q}">
+        <button id="yes-${c.id}" aria-pressed="${selfCheck[c.id] === true}">예</button>
+        <button id="no-${c.id}" aria-pressed="${selfCheck[c.id] === false}">아니오</button>
+      </span></li>`).join("");
+  CHECKS.forEach(c => {
+    $("yes-" + c.id).onclick = () => { selfCheck[c.id] = true; renderCheck(); $("yes-" + c.id).focus(); };
+    $("no-" + c.id).onclick = () => { selfCheck[c.id] = false; renderCheck(); $("no-" + c.id).focus(); };
+  });
+}
+
+/* ---------- 결과 저장 (화면에만, 저장소 사용 안 함) ---------- */
+const results = {};       // results[id] = { first, retest }
+let current = { id: 1, retest: false, practice: false };
+
+/* ---------- 소리: 엔진, 노면, 비·바람, 사이렌, 경고음 (사용자 클릭 후에만 재생 가능) ---------- */
+const SND = {
+  ac: null, n: null, on: true,
+  ensure() {
+    if (!this.on) return null;
+    try {
+      if (!this.ac) this.ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ac.state === "suspended") this.ac.resume();
+      if (!this.n) this.build();
+    } catch (e) { return null; }
+    return this.ac;
+  },
+  build() {
+    const ac = this.ac;
+    const master = ac.createGain(); master.gain.value = 0.9;
+    const muff = ac.createBiquadFilter(); muff.type = "lowpass"; muff.frequency.value = 20000;  // 난청 재현용
+    master.connect(muff); muff.connect(ac.destination);
+    // 엔진
+    const eg = ac.createGain(); eg.gain.value = 0;
+    const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 480;
+    const o1 = ac.createOscillator(); o1.type = "sawtooth"; o1.frequency.value = 36;
+    const o2 = ac.createOscillator(); o2.type = "square"; o2.frequency.value = 18;
+    const g2 = ac.createGain(); g2.gain.value = 0.4;
+    o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(eg); eg.connect(master); o1.start(); o2.start();
+    // 잡음(노면, 비, 바람)
+    const buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const noise = (type, f, q) => {
+      const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+      const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; if (q) fl.Q.value = q;
+      const g = ac.createGain(); g.gain.value = 0; src.connect(fl); fl.connect(g); g.connect(master); src.start(); return g;
+    };
+    const road = noise("bandpass", 650, 0.6), rain = noise("highpass", 2400), wind = noise("lowpass", 420);
+    // 사이렌 (삐-뽀)
+    const so = ac.createOscillator(); so.type = "sine"; so.frequency.value = 760;
+    const lfo = ac.createOscillator(); lfo.type = "square"; lfo.frequency.value = 0.9;
+    const lg = ac.createGain(); lg.gain.value = 180; lfo.connect(lg); lg.connect(so.frequency);
+    const sg = ac.createGain(); sg.gain.value = 0; so.connect(sg); sg.connect(master); so.start(); lfo.start();
+    this.n = { master, muff, eg, o1, o2, road, rain, wind, sg };
+  },
+  set(param, v) { if (this.ac) param.setTargetAtTime(v, this.ac.currentTime, 0.12); },
+  update(S) {
+    if (!this.on || !this.n) return;
+    const n = this.n, kmh = S.v * CONFIG.kmhPerPx, f = 34 + kmh * 1.7;
+    this.set(n.o1.frequency, f); this.set(n.o2.frequency, f / 2);
+    this.set(n.eg.gain, 0.045 + Math.min(kmh, 90) * 0.0005);
+    this.set(n.road.gain, Math.min(0.09, kmh * 0.0013));
+    this.set(n.rain.gain, S.weather.id === "rain" ? 0.05 : 0);
+    this.set(n.wind.gain, S.weather.id === "snow" ? 0.06 : S.weather.id === "fog" ? 0.015 : 0);
+    this.set(n.sg.gain, S.siren || 0);
+    this.set(n.muff.frequency, S.muffled ? CONFIG.s5.muffleHz : 20000);
+  },
+  silence() {
+    if (!this.n) return;
+    const n = this.n;
+    [n.eg.gain, n.road.gain, n.rain.gain, n.wind.gain, n.sg.gain].forEach(g => this.set(g, 0));
+    this.set(n.muff.frequency, 20000);
+  },
+  ping(freq = 440, dur = 0.25, vol = 0.08) {
+    if (!this.ensure()) return;
+    try {
+      const ac = this.ac, o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = freq; o.type = "square"; g.gain.value = vol;
+      o.connect(g); g.connect(this.n.master); o.start(); o.stop(ac.currentTime + dur);
+    } catch (e) { /* 소리가 안 나도 화면 경고로 대신함 */ }
+  }
+};
+function beep(freq = 440, dur = 0.25) { SND.ping(freq, dur, 0.08); }
+
+/* ---------- 날씨 (검사할 때마다 무작위) ---------- */
+const WEATHERS = [
+  { id: "clear", name: "맑음", w: 0.35, brake: 1, accel: 1, sky: 0xA9CFEA, near: 500, far: 1600, light: 1, note: "길 상태가 좋습니다." },
+  { id: "rain", name: "비", w: 0.25, brake: 0.75, accel: 0.9, sky: 0x8E99A4, near: 220, far: 1000, light: 0.7, note: "길이 미끄러워 멈추는 거리가 길어집니다." },
+  { id: "snow", name: "눈", w: 0.2, brake: 0.5, accel: 0.7, sky: 0xC7D0D8, near: 160, far: 850, light: 0.85, note: "길이 매우 미끄럽습니다. 평소보다 천천히 운전하세요." },
+  { id: "fog", name: "안개", w: 0.2, brake: 1, accel: 1, sky: 0xB9BFC5, near: 40, far: 440, light: 0.8, note: "앞이 잘 보이지 않습니다. 속도를 줄이세요." }
+];
+function pickWeather() {
+  if (!CONFIG.weatherRandom) return WEATHERS[0];
+  let r = Math.random() * WEATHERS.reduce((a, w) => a + w.w, 0);
+  for (const w of WEATHERS) { if ((r -= w.w) <= 0) return w; }
+  return WEATHERS[0];
+}
+
+/* =========================================================
+   상황 ① 도로 기하 (탑뷰, 우측통행)
+   ========================================================= */
+const CW = 800, CH = 600, CX = 430, CY = 250, L = 56, RW = 56; // RW: 도로 반폭
+const START_Y = 640, STOP_Y = CY + RW + 10;
+const R = 1.5 * L, ARC = { x: CX - RW, y: CY + RW };
+const LA = START_Y - (CY + RW), LB = R * Math.PI / 2, LC = (CX - RW) + 100;
+const TOTAL = LA + LB + LC;
+const S_STOP = START_Y - STOP_Y;
+const ONC_X = CX - L / 2;                             // 맞은편(남행) 차로
+const CONFLICT_Y = ARC.y - R * Math.sin(Math.acos(1 / 3)); // 내 좌회전 경로와 맞은편 차로가 만나는 점
+const XW = { x1: CX - RW - 170, x2: CX - RW - 132 };  // 좌회전 후 조금 떨어진 횡단보도
+const PED_X = (XW.x1 + XW.x2) / 2;
+
+// 경로 위 거리 s → 위치와 방향
+function pathPos(s) {
+  if (s <= LA) return { x: CX + L / 2, y: START_Y - s, a: -Math.PI / 2 };
+  if (s <= LA + LB) { const t = (s - LA) / R; return { x: ARC.x + R * Math.cos(t), y: ARC.y - R * Math.sin(t), a: -Math.PI / 2 - t }; }
+  const d = s - LA - LB; return { x: CX - RW - d, y: CY - L / 2, a: Math.PI };
+}
+
+/* ---------- 입력 ---------- */
+const keys = { up: false, down: false };
+function setKey(k, v) { keys[k] = v; $("pGas").classList.toggle("on", keys.up); $("pBrake").classList.toggle("on", keys.down); }
+window.addEventListener("keydown", e => {
+  if ($("drive").hidden) return;
+  if (e.key === "ArrowUp") { setKey("up", true); e.preventDefault(); }
+  if (e.key === "ArrowDown") { setKey("down", true); e.preventDefault(); }
+});
+window.addEventListener("keyup", e => {
+  if (e.key === "ArrowUp") setKey("up", false);
+  if (e.key === "ArrowDown") setKey("down", false);
+});
+[["pGas", "up"], ["pBrake", "down"]].forEach(([id, k]) => {
+  const b = $(id);
+  b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture(e.pointerId); setKey(k, true); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(ev => b.addEventListener(ev, () => setKey(k, false)));
+});
+
+/* ---------- 주행 상태 ---------- */
+let sim = null, raf = 0, lastT = 0;
+const rand = (a, b) => a + Math.random() * (b - a);
+const CAR_COLORS = ["#D64545", "#E8E8E8", "#3A7BD5", "#2E2E2E"];
+const PX_TO_M = 0.075;                    // 화면 1px ≈ 7.5cm
+
+/* =========================================================
+   상황별 모듈
+   params: 설정값(재평가면 조건 변경) / init: 시작 상태 / step: 매 순간 판정
+   pos: 내 차 위치 / minimap: 위에서 본 지도 / build3D·reset3D·sync3D: 1인칭 화면
+   score: 점수 계산
+   ========================================================= */
+const SIM = {};
+
+/* ----------------- 상황 ① 비보호 좌회전 ----------------- */
+SIM[1] = {
+  pos: pathPos,
+  steer: S => (S.s > LA - 10 && S.s < LA + LB + 10) ? -110 : 0,   // 좌회전할 때 핸들을 왼쪽으로
+  params(retest) {
+    const p = { ...CONFIG.s1 };
+    if (retest) {                       // 재평가: 조건을 바꿔 패턴 암기를 막음
+      p.oncomingSpeed = rand(185, 225);
+      p.period = rand(14, 17);
+      p.platoon = [0, rand(2.5, 3.1), rand(5.0, 6.2)];
+      p.pedAfter = rand(0, 35);
+    }
+    return p;
+  },
+  init(S) {
+    const p = S.p;
+    S.cars = [];
+    if (!current.practice) {
+      for (let k = 0; k * p.period < p.timeLimit + 5; k++)
+        p.platoon.forEach(t => { const t0 = k * p.period + t - p.lead; S.cars.push({ t0, y: p.spawnY + Math.max(0, -t0) * p.oncomingSpeed, color: CAR_COLORS[S.cars.length % 4] }); });
+    }
+    S.ped = null; S.entered = false;
+    S.m = { gap: null, rt: null, yieldOk: true, crashCar: false, crashPed: false, timeout: false, pedAppear: null };
+  },
+  step(S, dt) {
+    const p = S.p;
+    S.cars.forEach(car => { if (S.t >= car.t0) car.y += p.oncomingSpeed * dt; });
+    const me = pathPos(S.s), front = pathPos(S.s + 20);
+    if (!S.entered && S.s + 20 >= S_STOP) S.entered = true;
+    // 맞은편 차로(중앙선)를 넘는 순간: 맞은편 차가 충돌 지점에 도착할 때까지 남은 시간
+    if (S.m.gap === null && front.x < CX) {
+      let g = Infinity;
+      S.cars.forEach(car => {
+        const y = S.t >= car.t0 ? car.y : p.spawnY - (car.t0 - S.t) * p.oncomingSpeed;
+        if (y > CONFLICT_Y + 30) return;           // 이미 지나간 차
+        g = Math.min(g, Math.max(0, (CONFLICT_Y - y) / p.oncomingSpeed));
+      });
+      S.m.gap = g;
+    }
+    // 보행자: 좌회전을 마치고 조금 간 뒤 등장
+    if (!current.practice && !S.ped && S.s + 20 >= LA + LB + p.pedAfter) {
+      S.ped = { x: PED_X, y: CY - RW - 30 };
+      S.m.pedAppear = S.t;
+      if (S.v < 10) S.m.rt = 0;
+    }
+    if (S.ped) {
+      S.ped.y += p.pedSpeed * dt;
+      if (S.m.rt === null && keys.down) S.m.rt = S.t - S.m.pedAppear;   // 브레이크를 밟은 순간
+      // 보행자가 내 차로 쪽(중앙선을 넘기 전)에 있을 때 움직여서 횡단보도에 들어가면 위반
+      const onRoad = S.ped.y > CY - RW - 4 && S.ped.y < CY + 8;
+      const inXW = front.x > XW.x1 && front.x < XW.x2 && front.y > CY - RW && front.y < CY + RW;
+      if (onRoad && inXW && S.v > 5 && S.m.yieldOk) { S.m.yieldOk = false; S.flash = "보행자 양보 위반"; S.flashT = 2.5; beep(330, 0.3); }
+      if (Math.hypot(S.ped.x - me.x, S.ped.y - me.y) < 26 || Math.hypot(S.ped.x - front.x, S.ped.y - front.y) < 16) {
+        S.m.crashPed = true; crash(S, "보행자 충돌!"); return;
+      }
+    }
+    for (const car of S.cars) {
+      if (S.t >= car.t0 && Math.hypot(ONC_X - me.x, car.y - me.y) < 32) { S.m.crashCar = true; crash(S, "차량 충돌!"); return; }
+    }
+    if (front.x < -40) { finish(); return; }
+    $("instr").textContent = S.flash ? S.flash
+      : !S.entered ? "맞은편 차가 지나가면 ↑로 좌회전하세요" : "좌회전 중 · 주변을 살피세요";
+  },
+  minimap(S) {
+    ctx.fillStyle = "#4E7D45"; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#B9B4A8";
+    ctx.fillRect(CX - RW - 22, 0, 2 * RW + 44, CH); ctx.fillRect(0, CY - RW - 22, CX + RW + 22, 2 * RW + 44);
+    ctx.fillStyle = "#3A3D42";
+    ctx.fillRect(CX - RW, 0, 2 * RW, CH); ctx.fillRect(0, CY - RW, CX + RW, 2 * RW);
+    ctx.fillStyle = "#8A6E5A"; ctx.fillRect(CX - RW - 210, CY - RW - 190, 160, 150);
+    ctx.fillStyle = "#F2C230";
+    ctx.fillRect(CX - 4, 0, 3, CY - RW); ctx.fillRect(CX + 1, 0, 3, CY - RW);
+    ctx.fillRect(CX - 4, CY + RW, 3, CH); ctx.fillRect(CX + 1, CY + RW, 3, CH);
+    ctx.fillRect(0, CY - 4, XW.x1 - 4, 3); ctx.fillRect(0, CY + 1, XW.x1 - 4, 3);
+    ctx.fillRect(XW.x2 + 4, CY - 4, CX - RW - XW.x2 - 4, 3); ctx.fillRect(XW.x2 + 4, CY + 1, CX - RW - XW.x2 - 4, 3);
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(CX, STOP_Y - 3, RW, 6);
+    for (let y = CY - RW + 4; y < CY + RW - 4; y += 14) ctx.fillRect(XW.x1, y, XW.x2 - XW.x1, 8);
+    ctx.fillStyle = "#1E5BB8"; ctx.fillRect(CX + RW + 30, CY + RW + 30, 92, 40);
+    ctx.fillStyle = "#FFFFFF"; ctx.font = "bold 22px 'Noto Sans KR', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("비보호", CX + RW + 76, CY + RW + 51);
+    S.cars.forEach(car => { if (S.t >= car.t0 && car.y < CH + 60) drawCar(ONC_X, car.y, Math.PI / 2, car.color); });
+    if (S.ped && S.ped.y < CH + 30) drawPed(S.ped.x, S.ped.y);
+    const me = pathPos(S.s); drawCar(me.x, me.y, me.a, "#F2A900", true);
+  },
+  build3D(h) {
+    const { T, scene, M, flat, box } = h;
+    flat(5000, 5000, CX, CY, 0, 0x4E7D45);
+    flat(2 * RW + 44, 3200, CX, CY, 1, 0xB9B4A8);
+    flat(CX + RW + 1600, 2 * RW + 44, (CX + RW - 1600) / 2, CY, 1, 0xB9B4A8);
+    flat(2 * RW, 3200, CX, CY, 2, 0x3A3D42);
+    flat(CX + RW + 1600, 2 * RW, (CX + RW - 1600) / 2, CY, 2.1, 0x3A3D42);
+    [-2.5, 2.5].forEach(o => {
+      flat(2.5, 1500 + CY - RW, CX + o, (CY - RW - 1500) / 2, 3, 0xF2C230);
+      flat(2.5, 1500 - CY - RW, CX + o, (CY + RW + 1500) / 2, 3, 0xF2C230);
+      flat(XW.x1 - 4 + 1500, 2.5, (XW.x1 - 4 - 1500) / 2, CY + o, 3, 0xF2C230);
+      flat(CX - RW - XW.x2 - 4, 2.5, (XW.x2 + 4 + CX - RW) / 2, CY + o, 3, 0xF2C230);
+    });
+    for (let z = CY + RW + 40; z < 1500; z += 60) flat(2, 24, CX + RW, z, 3, 0xFFFFFF);
+    flat(RW, 6, CX + RW / 2, STOP_Y, 3, 0xFFFFFF);
+    for (let y = CY - RW + 4; y < CY + RW - 4; y += 14) flat(XW.x2 - XW.x1, 8, (XW.x1 + XW.x2) / 2, y + 4, 3, 0xFFFFFF);
+    box(160, 130, 150, CX - RW - 130, 65, CY - RW - 115, 0x8A6E5A);   // 시야를 일부 가리는 건물
+    for (let i = 0; i < 9; i++) {
+      const hh = 60 + (i * 37) % 110;
+      box(110, hh, 120, CX + RW + 110, hh / 2, CY - 700 + i * 170, BCOL[i % 5]);
+      if (i < 5) box(120, hh, 110, CX - RW - 110, hh / 2, CY + RW + 110 + i * 170, BCOL[(i + 2) % 5]);
+      if (i < 5) box(110, hh + 20, 120, CX - RW - 330 - i * 170, (hh + 20) / 2, CY + RW + 100, BCOL[(i + 3) % 5]);
+      if (i < 4) box(110, hh + 10, 110, CX - RW - 360 - i * 170, (hh + 10) / 2, CY - RW - 100, BCOL[(i + 1) % 5]);
+      if (i < 5) box(110, hh, 120, CX - RW - 110, hh / 2, CY - RW - 330 - i * 170, BCOL[(i + 4) % 5]);
+    }
+    const tc = document.createElement("canvas"); tc.width = 256; tc.height = 112;
+    const g = tc.getContext("2d"); g.fillStyle = "#1E5BB8"; g.fillRect(0, 0, 256, 112);
+    g.strokeStyle = "#fff"; g.lineWidth = 8; g.strokeRect(6, 6, 244, 100);
+    g.fillStyle = "#fff"; g.font = "900 60px 'Noto Sans KR', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("비보호", 128, 58);
+    const sign = new T.Mesh(new T.PlaneGeometry(34, 15), new T.MeshBasicMaterial({ map: new T.CanvasTexture(tc) }));
+    sign.position.set(CX + RW + 18, 44, CY + RW + 14); scene.add(sign);
+    box(1.5, 44, 1.5, CX + RW + 18, 22, CY + RW + 15, 0x666666);
+    const ped = makePedMesh(h); ped.visible = false; scene.add(ped);
+    return { ped, carGroup: null };
+  },
+  reset3D(S, h) {
+    if (h.obj.carGroup) h.scene.remove(h.obj.carGroup);
+    h.obj.carGroup = new h.T.Group(); h.scene.add(h.obj.carGroup);
+    S.cars.forEach(c => { c.mesh = makeCarMesh(h, c.color); c.mesh.visible = false; h.obj.carGroup.add(c.mesh); });
+    h.obj.ped.visible = false;
+  },
+  sync3D(S, h) {
+    S.cars.forEach(c => { c.mesh.visible = S.t >= c.t0 && c.y < 1500; c.mesh.position.set(ONC_X, 0, c.y); });
+    if (S.ped) { h.obj.ped.visible = true; h.obj.ped.position.set(S.ped.x, 0, S.ped.y); }
+  },
+  score: m => scoreS1(m)
+};
+
+/* ----------------- 상황 ② 전방 차량 급정거 ----------------- */
+// 남에서 북으로 가는 긴 직선 도로. 내 차와 앞차는 같은 차로(오른쪽), 맞은편 차로에는 반대 방향 차
+const S2 = { X: CX + L / 2, Y0: 560, CAR: 42 };
+const pos2 = s => ({ x: S2.X, y: S2.Y0 - s, a: -Math.PI / 2 });
+SIM[2] = {
+  pos: pos2,
+  params(retest) {
+    const p = { ...CONFIG.s2 };
+    if (retest) {
+      p.leadSpeed = rand(170, 200);      // 최고 60km/h 안에서 바뀜
+      p.brakeAt = rand(7, 14);
+      p.leadDecel = rand(250, 360);
+    }
+    if (current.practice) { p.brakeAt = Infinity; p.timeLimit = 20; }
+    return p;
+  },
+  init(S) {
+    const p = S.p;
+    S.lead = { s: p.startGap + S2.CAR, v: p.leadSpeed * 0.6, braking: false };
+    S.onc = [];
+    for (let y = S2.Y0 - 350, i = 0; y > S2.Y0 - 17000; i++) { S.onc.push({ y, color: CAR_COLORS[i % 4] }); y -= rand(260, 520); }
+    S.stopT = 0;
+    S.m = { hwSum: 0, hwTime: 0, brakeStart: null, rt: null, finalGap: null, crashCar: false, timeout: false };
+  },
+  gap(S) { return S.lead.s - S.s - S2.CAR; },  // 범퍼 사이 거리
+  step(S, dt) {
+    const p = S.p, L2 = S.lead;
+    let gap = this.gap(S);
+    // 앞차: 평소엔 일정 속도, 내가 너무 뒤처지면 기다려 줌, 급정거 시작 후엔 멈춤
+    if (!L2.braking) {
+      const target = gap > p.maxGap + 40 ? 110 : p.leadSpeed;
+      L2.v += Math.sign(target - L2.v) * Math.min(Math.abs(target - L2.v), 60 * dt);
+      // 급정거 시작 조건: 정해진 시간이 지났고, 내가 앞차를 따라가고 있을 때
+      if (S.t >= p.brakeAt && gap <= p.maxGap && S.v > 40) {
+        L2.braking = true; S.m.brakeStart = S.t;
+        if (keys.down) S.m.rt = 0;
+      }
+      // 따라가는 동안의 시간 간격(앞차까지 거리 ÷ 내 속도) 기록
+      if (S.v > 40 && gap > 0) { S.m.hwSum += (gap / S.v) * dt; S.m.hwTime += dt; }
+    } else {
+      L2.v = Math.max(0, L2.v - p.leadDecel * dt);
+      if (S.m.rt === null && keys.down) S.m.rt = S.t - S.m.brakeStart;
+    }
+    L2.s += L2.v * dt;
+    S.onc.forEach(c => c.y += 150 * dt);
+    gap = this.gap(S);
+    if (gap <= 0) { S.m.crashCar = true; S.m.finalGap = 0; crash(S, "앞차와 충돌!"); return; }
+    // 둘 다 멈춘 채 잠시 지나면 종료
+    if (L2.braking && L2.v === 0 && S.v < 1) {
+      S.stopT += dt;
+      if (S.stopT > 1.2) { S.m.finalGap = gap; finish(); return; }
+    } else S.stopT = 0;
+    if (current.practice && S.t > 18) { finish(); return; }
+    $("instr").textContent = S.flash ? S.flash
+      : L2.braking && L2.v === 0 && S.v < 1 ? "멈췄습니다"
+      : gap > p.maxGap + 40 ? "↑로 속도를 올려 앞차를 따라가세요"
+      : "앞차와 안전거리를 지키며 따라가세요";
+  },
+  minimap(S) {
+    const me = pos2(S.s), off = 470 - me.y;
+    ctx.fillStyle = "#4E7D45"; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#B9B4A8"; ctx.fillRect(CX - RW - 22, 0, 2 * RW + 44, CH);
+    ctx.fillStyle = "#3A3D42"; ctx.fillRect(CX - RW, 0, 2 * RW, CH);
+    ctx.fillStyle = "#F2C230"; ctx.fillRect(CX - 4, 0, 3, CH); ctx.fillRect(CX + 1, 0, 3, CH);
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(CX + RW - 6, 0, 3, CH); ctx.fillRect(CX - RW + 3, 0, 3, CH);
+    ctx.fillStyle = "#2F5E2C";
+    for (let wy = Math.floor(-off / 80) * 80; wy < -off + CH + 80; wy += 80) {
+      ctx.beginPath(); ctx.arc(CX + RW + 50, wy + off, 14, 0, Math.PI * 2); ctx.arc(CX - RW - 50, wy + off + 40, 14, 0, Math.PI * 2); ctx.fill();
+    }
+    S.onc.forEach(c => { const y = c.y + off; if (y > -60 && y < CH + 60) drawCar(CX - L / 2, y, Math.PI / 2, c.color); });
+    const lp = pos2(S.lead.s); drawCar(lp.x, lp.y + off, lp.a, "#3A7BD5", false, S.lead.braking);
+    drawCar(me.x, me.y + off, me.a, "#F2A900", true);
+  },
+  build3D(h) {
+    const { scene, flat, box, T, M } = h;
+    const z1 = S2.Y0 + 800, z2 = S2.Y0 - 18000, len = z1 - z2, zc = (z1 + z2) / 2;
+    flat(4000, len + 2000, CX, zc, 0, 0x4E7D45);
+    flat(2 * RW + 44, len, CX, zc, 1, 0xB9B4A8);
+    flat(2 * RW, len, CX, zc, 2, 0x3A3D42);
+    [-2.5, 2.5].forEach(o => flat(2.5, len, CX + o, zc, 3, 0xF2C230));
+    flat(2.5, len, CX + RW - 4, zc, 3, 0xFFFFFF); flat(2.5, len, CX - RW + 4, zc, 3, 0xFFFFFF);
+    // 거리감을 주는 가로수와 건물
+    const trunk = new T.CylinderGeometry(1.5, 2, 14, 6), crown = new T.SphereGeometry(10, 8, 6);
+    for (let z = z1, i = 0; z > z2; z -= 160, i++) {
+      [CX + RW + 34, CX - RW - 34].forEach(x => {
+        const t = new T.Mesh(trunk, M(0x6B4F36)); t.position.set(x, 7, z); scene.add(t);
+        const c = new T.Mesh(crown, M(0x3E7A3A)); c.position.set(x, 22, z); scene.add(c);
+      });
+      const hh = 60 + (i * 41) % 120;
+      box(110, hh, 140, CX + RW + 120, hh / 2, z - 40, BCOL[i % 5]);
+      box(110, hh + 15, 140, CX - RW - 120, (hh + 15) / 2, z + 40, BCOL[(i + 2) % 5]);
+    }
+    const lead = makeCarMesh(h, "#3A7BD5"); lead.rotation.y = Math.PI; scene.add(lead);
+    return { lead, oncGroup: null };
+  },
+  reset3D(S, h) {
+    if (h.obj.oncGroup) h.scene.remove(h.obj.oncGroup);
+    h.obj.oncGroup = new h.T.Group(); h.scene.add(h.obj.oncGroup);
+    S.onc.forEach(c => { c.mesh = makeCarMesh(h, c.color); h.obj.oncGroup.add(c.mesh); });
+  },
+  sync3D(S, h) {
+    const lp = pos2(S.lead.s);
+    h.obj.lead.position.set(lp.x, 0, lp.y);
+    h.obj.lead.userData.rearMat.color.setHex(S.lead.braking ? 0xFF2A1A : 0x5A1414);  // 브레이크등
+    S.onc.forEach(c => c.mesh.position.set(CX - L / 2, 0, c.y));
+  },
+  score: m => scoreS2(m)
+};
+
+/* ----------------- 상황 ③ 횡단보도 보행자 출현 ----------------- */
+// 양쪽에 차가 주차된 직선 도로. 횡단보도 바로 앞 오른쪽에 큰 트럭이 서 있어 사각지대를 만든다
+const S3 = { X: CX + L / 2, Y0: 560, PW: 28 };           // PW: 길가 주차 공간 폭
+S3.XY = S3.Y0 - 900;                                       // 횡단보도 중심
+S3.parked = (() => {
+  const list = [];
+  list.push({ x: CX + RW + 14, y: S3.XY + 62, truck: true });          // 사각지대를 만드는 트럭
+  for (let y = S3.XY + 140, i = 0; y < S3.Y0 + 300; y += 70, i++) if (i % 3 !== 2) list.push({ x: CX + RW + 14, y, color: CAR_COLORS[i % 4] });
+  for (let y = S3.XY - 60, i = 0; y > S3.XY - 900; y -= 70, i++) if (i % 2 === 0) list.push({ x: CX + RW + 14, y, color: CAR_COLORS[(i + 1) % 4] });
+  for (let y = S3.XY + 80, i = 0; y < S3.Y0 + 300; y += 75, i++) if (i % 2 === 1) list.push({ x: CX - RW - 14, y, color: CAR_COLORS[(i + 2) % 4] });
+  for (let y = S3.XY - 70, i = 0; y > S3.XY - 900; y -= 75, i++) if (i % 3 === 0) list.push({ x: CX - RW - 14, y, color: CAR_COLORS[(i + 3) % 4] });
+  return list;
+})();
+const pos3 = s => ({ x: S3.X, y: S3.Y0 - s, a: -Math.PI / 2 });
+SIM[3] = {
+  pos: pos3,
+  params(retest) {
+    const p = { ...CONFIG.s3 };
+    if (retest) {
+      p.side = Math.random() < 0.5 ? "right" : "left";
+      p.night = Math.random() < 0.5;
+      p.trigDist = rand(160, 220);
+    }
+    return p;
+  },
+  init(S) {
+    S.ped = null;
+    S.m = { approachKmh: null, rt: null, yieldOk: true, crashPed: false, pedAppear: null, timeout: false,
+            cond: `${S.p.night ? "밤" : "낮"} · ${S.p.side === "right" ? "오른쪽" : "왼쪽"}에서 보행자` };
+  },
+  step(S, dt) {
+    const p = S.p, me = pos3(S.s), front = pos3(S.s + 20);
+    const trigY = S3.XY + 20 + p.trigDist;
+    // 보행자가 나오기 직전의 접근 속도 기록
+    if (S.m.approachKmh === null && front.y <= trigY + 10) S.m.approachKmh = S.v * CONFIG.kmhPerPx;
+    // 보행자 등장 (트럭 뒤 또는 왼쪽 인도에서)
+    if (!current.practice && !S.ped && front.y <= trigY) {
+      const right = p.side === "right";
+      S.ped = { x: right ? CX + RW + 34 : CX - RW - 34, y: S3.XY, dir: right ? -1 : 1 };
+      S.m.pedAppear = S.t;
+      if (S.v < 10) S.m.rt = 0;
+    }
+    if (S.ped) {
+      S.ped.x += S.ped.dir * p.pedSpeed * dt;
+      if (S.m.rt === null && keys.down) S.m.rt = S.t - S.m.pedAppear;   // 브레이크를 밟은 순간
+      // 보행자가 내 차로 쪽에 있을 때 움직여서 횡단보도에 들어가면 위반
+      const onMyHalf = S.ped.dir < 0 ? S.ped.x > CX - 8 && S.ped.x < CX + RW + 20 : S.ped.x > CX - 8 && S.ped.x < CX + RW + 4;
+      const inXW = front.y < S3.XY + 20 && front.y > S3.XY - 20;
+      if (onMyHalf && inXW && S.v > 5 && S.m.yieldOk) { S.m.yieldOk = false; S.flash = "보행자 양보 위반"; S.flashT = 2.5; beep(330, 0.3); }
+      if (Math.hypot(S.ped.x - me.x, S.ped.y - me.y) < 26 || Math.hypot(S.ped.x - front.x, S.ped.y - front.y) < 16) {
+        S.m.crashPed = true; crash(S, "보행자 충돌!"); return;
+      }
+    }
+    if (front.y < S3.XY - 160) { finish(); return; }
+    $("instr").textContent = S.flash ? S.flash : S.s < 30 ? "↑로 출발해 도로를 따라가세요" : "주변을 살피며 주행하세요";
+  },
+  minimap(S) {
+    const me = pos3(S.s), off = 470 - me.y, xy = S3.XY + off;
+    ctx.fillStyle = "#4E7D45"; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#B9B4A8"; ctx.fillRect(CX - RW - S3.PW - 22, 0, 2 * (RW + S3.PW + 22), CH);
+    ctx.fillStyle = "#3A3D42"; ctx.fillRect(CX - RW - S3.PW, 0, 2 * (RW + S3.PW), CH);
+    ctx.fillStyle = "#F2C230"; ctx.fillRect(CX - 4, 0, 3, xy - 24); ctx.fillRect(CX + 1, 0, 3, xy - 24);
+    ctx.fillRect(CX - 4, xy + 24, 3, CH); ctx.fillRect(CX + 1, xy + 24, 3, CH);
+    ctx.fillStyle = "#FFFFFF";
+    for (let x = CX - RW - S3.PW + 4; x < CX + RW + S3.PW - 4; x += 14) ctx.fillRect(x, xy - 20, 8, 40);
+    ctx.fillRect(CX, xy + 30, RW, 5);
+    S3.parked.forEach(c => {
+      const y = c.y + off; if (y < -80 || y > CH + 80) return;
+      if (c.truck) { ctx.fillStyle = "#EDEDED"; ctx.fillRect(c.x - 13, y - 32, 26, 64); ctx.fillStyle = "#3A7BD5"; ctx.fillRect(c.x - 13, y - 32, 26, 14); }
+      else drawCar(c.x, y, -Math.PI / 2, c.color);
+    });
+    if (S.ped) drawPed(S.ped.x, S.ped.y + off);
+    drawCar(me.x, me.y + off, me.a, "#F2A900", true);
+    if (S.p.night) { ctx.fillStyle = "rgba(5,10,25,0.45)"; ctx.fillRect(0, 0, CW, CH); }
+  },
+  build3D(h) {
+    const { scene, flat, box, T, M } = h;
+    const z1 = S3.Y0 + 800, z2 = S3.XY - 1600, len = z1 - z2, zc = (z1 + z2) / 2, RWP = RW + S3.PW;
+    flat(4000, len + 2000, CX, zc, 0, 0x4E7D45);
+    flat(2 * RWP + 44, len, CX, zc, 1, 0xB9B4A8);
+    flat(2 * RWP, len, CX, zc, 2, 0x3A3D42);
+    [-2.5, 2.5].forEach(o => {
+      flat(2.5, z1 - (S3.XY + 24), CX + o, (z1 + S3.XY + 24) / 2, 3, 0xF2C230);
+      flat(2.5, (S3.XY - 24) - z2, CX + o, (S3.XY - 24 + z2) / 2, 3, 0xF2C230);
+    });
+    flat(2, len, CX + RW, zc, 3, 0xFFFFFF); flat(2, len, CX - RW, zc, 3, 0xFFFFFF);   // 주차 구역 경계
+    for (let x = CX - RWP + 4; x < CX + RWP - 4; x += 14) flat(8, 40, x + 4, S3.XY, 3, 0xFFFFFF);  // 횡단보도
+    flat(RW, 5, CX + RW / 2, S3.XY + 30, 3, 0xFFFFFF);                                       // 정지선
+    // 횡단보도 표지판
+    const tc = document.createElement("canvas"); tc.width = 128; tc.height = 128;
+    const g = tc.getContext("2d"); g.fillStyle = "#1E5BB8"; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = "#fff"; g.beginPath(); g.moveTo(64, 14); g.lineTo(116, 108); g.lineTo(12, 108); g.closePath(); g.fill();
+    g.fillStyle = "#1E5BB8"; g.font = "900 34px 'Noto Sans KR', sans-serif"; g.textAlign = "center"; g.fillText("보행", 64, 96);
+    [[CX + RWP + 14, S3.XY + 26], [CX - RWP - 14, S3.XY - 26]].forEach(([x, z]) => {
+      const sign = new T.Mesh(new T.PlaneGeometry(18, 18), new T.MeshBasicMaterial({ map: new T.CanvasTexture(tc), side: T.DoubleSide }));
+      sign.position.set(x, 46, z); scene.add(sign); box(1.5, 46, 1.5, x, 23, z + 0.5, 0x666666);
+    });
+    // 주차된 차와 트럭
+    S3.parked.forEach(c => {
+      if (c.truck) {
+        box(26, 30, 46, c.x, 17, c.y + 8, 0xEDEDED);           // 짐칸
+        box(24, 22, 16, c.x, 13, c.y - 23, 0x3A7BD5);          // 운전석
+        return;
+      }
+      const m = makeCarMesh(h, c.color); m.rotation.y = Math.PI; m.position.set(c.x, 0, c.y); scene.add(m);
+    });
+    // 가로수와 건물
+    const trunk = new T.CylinderGeometry(1.5, 2, 14, 6), crown = new T.SphereGeometry(10, 8, 6);
+    for (let z = z1, i = 0; z > z2; z -= 160, i++) {
+      if (Math.abs(z - S3.XY) < 60) continue;
+      [CX + RWP + 32, CX - RWP - 32].forEach(x => {
+        const t = new T.Mesh(trunk, M(0x6B4F36)); t.position.set(x, 7, z); scene.add(t);
+        const cr = new T.Mesh(crown, M(0x3E7A3A)); cr.position.set(x, 22, z); scene.add(cr);
+      });
+      const hh = 60 + (i * 41) % 120;
+      box(110, hh, 140, CX + RWP + 120, hh / 2, z - 40, BCOL[i % 5]);
+      box(110, hh + 15, 140, CX - RWP - 120, (hh + 15) / 2, z + 40, BCOL[(i + 2) % 5]);
+    }
+    // 밤에 켜는 전조등
+    const head = new T.SpotLight(0xFFF2CC, 0, 900, 0.5, 0.6, 1);
+    scene.add(head); scene.add(head.target);
+    const ped = makePedMesh(h); ped.visible = false; scene.add(ped);
+    return { ped, head };
+  },
+  reset3D(S, h) {
+    const night = S.p.night;
+    const sky = night ? 0x0B1424 : 0xA9CFEA;
+    h.scene.background.setHex(sky); h.scene.fog.color.setHex(sky);
+    h.scene.fog.near = night ? 120 : 500; h.scene.fog.far = night ? 750 : 1600;
+    h.hemi.intensity = night ? 0.16 : 0.9; h.sun.intensity = night ? 0.04 : 0.55;
+    h.obj.head.intensity = night ? 1.6 : 0;
+    h.obj.ped.visible = false;
+  },
+  sync3D(S, h) {
+    const me = pos3(S.s);
+    h.obj.head.position.set(me.x - 4, 12, me.y - 18);
+    h.obj.head.target.position.set(me.x - 4, 0, me.y - 400);
+    if (S.ped) { h.obj.ped.visible = true; h.obj.ped.position.set(S.ped.x, 0, S.ped.y); }
+  },
+  score: m => scoreS3(m)
+};
+
+/* ----------------- 상황 ④ 주차장 후진 중 페달 오조작 ----------------- */
+// 북쪽 줄 주차 칸에 앞을 넣고 서 있는 내 차가 곡선으로 후진해 통로로 나온 뒤, 동쪽 출구로 간다
+const S4 = { X0: 300, Y0: 200, R: 90, WALL_X: 650 };
+S4.LR = S4.R * Math.PI / 2;                     // 후진 곡선 길이
+S4.C = { x: S4.X0 - S4.R, y: S4.Y0 };            // 후진 곡선 중심
+S4.AY = S4.Y0 + S4.R;                            // 통로 중앙선 (y=290)
+S4.parked = (() => {
+  const list = [];
+  for (let x = 120, i = 0; x <= 720; x += 60, i++) {
+    if (x !== S4.X0 && x !== 480 && x < S4.WALL_X) list.push({ x, y: S4.Y0, a: -Math.PI / 2, color: CAR_COLORS[i % 4] });
+    if (x !== 240 && x !== 540 && x < S4.WALL_X) list.push({ x, y: S4.Y0 + 180, a: Math.PI / 2, color: CAR_COLORS[(i + 2) % 4] });
+  }
+  return list;
+})();
+function pos4(s) {
+  if (s <= S4.LR) { const f = s / S4.R; return { x: S4.C.x + S4.R * Math.cos(f), y: S4.C.y + S4.R * Math.sin(f), a: f - Math.PI / 2 }; }
+  return { x: S4.C.x + (s - S4.LR), y: S4.AY, a: 0 };
+}
+SIM[4] = {
+  pos: pos4,
+  gearStart: "R",
+  startSpeech: "기어가 R, 후진에 있습니다. 위쪽 화살표를 누르면 차가 뒤로 갑니다. 화면은 후방 카메라입니다.",
+  // 주차 센서: 뒤로 가는 방향에 있는 장애물까지 거리
+  sensor(S) {
+    if (S.phase !== "R") return 999;
+    const r = pos4(S.s + 20), me = pos4(S.s), mx = r.x - me.x, my = r.y - me.y, ml = Math.hypot(mx, my) || 1;
+    let d = 999;
+    const test = (x, y, rad) => {
+      const vx = x - r.x, vy = y - r.y, dist = Math.hypot(vx, vy);
+      if ((vx * mx + vy * my) / ml > dist * 0.35) d = Math.min(d, dist - rad);
+    };
+    S4.parked.forEach(c => test(c.x, c.y, 22));
+    if (S.pedA && !S.pedA.clear) test(S.pedA.x, S.pedA.y, 6);
+    return d;
+  },
+  params(retest) {
+    const p = { ...CONFIG.s4 };
+    if (retest) {
+      p.side = Math.random() < 0.5 ? "right" : "left";
+      p.hazA = rand(25, 60);
+      p.pedSpeed = rand(38, 55);
+      p.surgeGap = rand(190, 250);
+    }
+    return p;
+  },
+  init(S) {
+    S.phase = "R"; S.gear = "R"; S.pedA = null; S.surge = false; S.stopT = 0; S.shiftT = 0;
+    S.active = false; S.activeSince = 0; S.upStart = 0; S.heldCounted = false;
+    S.m = { maxKmh: 0, reverseMaxKmh: 0, forwardMaxKmh: 0, unsafeEnd: false, unsafePass: false, reverseStop: false, appearA: null, rtA: null, surgeT: null, rtB: null, wrong: 0, firstWrong: null, corr: null,
+            crashPed: false, crashWall: false, timeout: false,
+            cond: S.p.side === "right" ? "보행자가 주차된 차 사이에서" : "보행자가 맞은편 줄에서" };
+  },
+  // 후진 중에는 후방 카메라 시점
+  camera(S) {
+    if (S.phase === "D") return null;
+    const lp = pos4(S.s + 18);
+    return { x: lp.x, z: lp.y, a: pos4(S.s).a + Math.PI, h: 15 };
+  },
+  step(S, dt) {
+    const p = S.p;
+    if (S.phase === "R") {
+      // 돌발 ①: 후진하는 길 뒤쪽으로 보행자가 지나감 (옆 차 뒤 사각지대에서)
+      if (!current.practice && !S.pedA && S.s >= p.hazA) {
+        const q = pos4(Math.min(S.s + 75, S4.LR)), side = p.side === "right" ? 1 : -1;
+        const nx = -Math.sin(q.a), ny = Math.cos(q.a);           // 진행 방향에 수직
+        S.pedA = { x: q.x - side * 48 * nx, y: q.y - side * 48 * ny, vx: side * nx, vy: side * ny, walked: 0, clear: false };
+        S.pedA.pathS = Math.min(S.s + 75, S4.LR);
+        S.m.appearA = S.t;
+        if (S.v < 1 && keys.down) S.m.rtA = 0;
+      }
+      if (S.pedA && !S.pedA.clear) {
+        const P = S.pedA, step = p.pedSpeed * dt;
+        if (S.s + 20 > P.pathS + 24 && !P.clear) S.m.unsafePass = true;
+        P.x += P.vx * step; P.y += P.vy * step; P.walked += step;
+        if (P.walked > 96) P.clear = true;
+        if (S.m.rtA === null && keys.down) S.m.rtA = S.t - S.m.appearA;
+        const rear = pos4(S.s + 20), me = pos4(S.s);
+        if (Math.hypot(P.x - rear.x, P.y - rear.y) < 16 || Math.hypot(P.x - me.x, P.y - me.y) < 24) {
+          S.m.crashPed = true; crash(S, "보행자 충돌!"); return;
+        }
+      }
+      // 주차 센서 경고음: 가까울수록 빠르게
+      const d = this.sensor(S);
+      if (d < 85) { const iv = d < 22 ? 0.09 : 0.12 + d / 160; if (S.t - (S.lastPing || 0) > iv) { S.lastPing = S.t; SND.ping(1300, 0.06, 0.05); } }
+      // 끝 지점 전에 운전자가 직접 브레이크로 멈춰야 한다.
+      if (S.s >= S4.LR - 38) S.notice = "후진 종료 지점 · ↓로 완전히 정지하세요";
+      if (S.s >= S4.LR - 38 && S.v < 1 && keys.down && (!S.pedA || S.pedA.clear)) {
+        S.stopT += dt;
+        if (S.stopT >= 0.6) { S.m.reverseStop = true; S.phase = "shift"; S.notice = "정지 확인 · 페달을 놓고 ↑를 새로 눌러 전진(D)을 선택하세요"; }
+      } else S.stopT = 0;
+      if (S.s >= S4.LR && S.phase === "R") {
+        S.m.unsafeEnd = true; S.v = 0;
+        S.flash = "후진 종료 지점 전에 정지하지 못했습니다";
+        finish(); return;
+      }
+    } else if (S.phase === "shift") {
+      S.v = 0;
+      if (keys.up && !S.prevUp && !keys.down) { S.s = S4.LR; S.phase = "D"; S.gear = "D"; S.noticeT = 2; S.notice = "기어 D · 이제 앞으로 갑니다"; speak("기어를 D로 바꿨습니다. 이제 앞으로 갑니다. 출구 쪽으로 천천히 가세요."); }
+    } else {
+      const front = pos4(S.s + 20);
+      if (S.noticeT > 0 && (S.noticeT -= dt) <= 0) S.notice = "";
+      if (current.practice && front.x >= S4.WALL_X - 120) { finish(); return; }
+      // 돌발 ②: 페달을 잘못 밟아 차가 갑자기 빨라진 상황
+      if (!current.practice && !S.surge && front.x >= S4.WALL_X - p.surgeGap) {
+        S.surge = true; S.m.surgeT = S.t;
+        S.flash = "차가 갑자기 빨라집니다!"; S.flashT = 2.2; beep(110, 0.9);
+        if (keys.down) S.m.rtB = 0;
+      }
+      if (S.surge && S.m.rtB === null) {
+        if (keys.down) S.m.rtB = S.t - S.m.surgeT;
+        else S.v = Math.max(S.v, Math.min(p.surgeMax, S.v + p.surgeAccel * dt));
+      }
+      if (front.x >= S4.WALL_X) { S.m.crashWall = true; crash(S, "출구 차단기 충돌!"); return; }
+      if (S.surge && S.m.rtB !== null && S.v < 1) { S.stopT += dt; if (S.stopT > 1.2) { finish(); return; } }
+    }
+    // 오조작 기록: 돌발 상황 중에 가속 페달(↑)을 누르면 1회
+    const active = (S.pedA && !S.pedA.clear) || (S.surge && !(S.m.rtB !== null && S.v < 1));
+    if (active && !S.active) S.activeSince = S.t;
+    S.active = !!active;
+    if (keys.up && !S.prevUp) { S.upStart = S.t; S.heldCounted = false; }
+    let wrongNow = false;
+    if (active && keys.up && !S.prevUp) wrongNow = true;                               // 새로 누름
+    else if (active && keys.up && !S.heldCounted && S.t - Math.max(S.upStart, S.activeSince) > 0.8) wrongNow = true; // 계속 밟고 있음
+    if (wrongNow) {
+      S.m.wrong++; S.heldCounted = true;
+      if (S.m.firstWrong === null) S.m.firstWrong = S.t;
+      S.flash = "가속 페달입니다! 브레이크는 ↓"; S.flashT = 1.5; beep(520, 0.25);
+    }
+    if (S.m.firstWrong !== null && S.m.corr === null && keys.down) S.m.corr = S.t - S.m.firstWrong;
+    // 주차장 저속 운행: 돌발 상황 밖에서의 최고 속도
+    if (!S.surge && S.phase !== "shift") {
+      const field = S.phase === "R" ? "reverseMaxKmh" : "forwardMaxKmh";
+      S.m[field] = Math.max(S.m[field], S.v * CONFIG.kmhPerPx);
+      S.m.maxKmh = Math.max(S.m.reverseMaxKmh, S.m.forwardMaxKmh);
+    }
+    $("instr").textContent = S.flash ? S.flash
+      : S.phase === "R" ? "후진(R) 중 · ↑ 누르면 뒤로, ↓ 누르면 멈춤"
+      : S.phase === "shift" ? "정지 확인 · 페달을 놓고 ↑를 새로 눌러 전진 선택"
+      : S.surge && S.v < 1 ? "멈췄습니다" : "출구 쪽으로 천천히 가세요";
+  },
+  minimap(S) {
+    ctx.fillStyle = "#4A4D53"; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#B5B0A6";
+    ctx.fillRect(60, 140, S4.WALL_X - 50, 10); ctx.fillRect(60, 440, S4.WALL_X - 50, 10); ctx.fillRect(60, 140, 10, 310);
+    ctx.fillRect(S4.WALL_X + 10, 140, 10, 100); ctx.fillRect(S4.WALL_X + 10, 340, 10, 110);
+    ctx.fillStyle = "#FFFFFF";
+    for (let x = 90; x <= S4.WALL_X; x += 60) { ctx.fillRect(x, 160, 3, 80); ctx.fillRect(x, 340, 3, 80); }
+    ctx.fillStyle = "#E03A2E"; ctx.fillRect(S4.WALL_X + 2, 240, 6, 100);                  // 출구 차단기
+    ctx.fillStyle = "#2E9E5B"; ctx.fillRect(S4.WALL_X - 60, 100, 70, 30);
+    ctx.fillStyle = "#FFFFFF"; ctx.font = "bold 20px 'Noto Sans KR', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("출구", S4.WALL_X - 25, 116);
+    S4.parked.forEach(c => drawCar(c.x, c.y, c.a, c.color));
+    if (S.pedA && !S.pedA.clear) drawPed(S.pedA.x, S.pedA.y);
+    const me = pos4(S.s); drawCar(me.x, me.y, me.a, "#F2A900", true, S.phase !== "D" && keys.down);
+  },
+  build3D(h) {
+    const { T, scene, M, flat, box } = h;
+    flat(3000, 3000, 400, 300, 0, 0x4E7D45);
+    flat(S4.WALL_X - 40, 320, (60 + S4.WALL_X + 20) / 2, 295, 1, 0x4A4D53);              // 주차장 바닥
+    flat(1400, 100, S4.WALL_X + 700, S4.AY, 1, 0x3A3D42);                                // 출구 밖 도로
+    for (let x = 90; x <= S4.WALL_X; x += 60) { flat(3, 80, x, 200, 2, 0xFFFFFF); flat(3, 80, x, 380, 2, 0xFFFFFF); }
+    flat(S4.WALL_X - 80, 3, (90 + S4.WALL_X) / 2, 240, 2, 0xFFFFFF); flat(S4.WALL_X - 80, 3, (90 + S4.WALL_X) / 2, 340, 2, 0xFFFFFF);
+    // 벽
+    const W = 0xB5B0A6;
+    box(S4.WALL_X - 40, 34, 10, (60 + S4.WALL_X + 20) / 2, 17, 145, W);
+    box(S4.WALL_X - 40, 34, 10, (60 + S4.WALL_X + 20) / 2, 17, 445, W);
+    box(10, 34, 310, 65, 17, 295, W);
+    box(10, 34, 100, S4.WALL_X + 15, 17, 190, W);
+    box(10, 34, 110, S4.WALL_X + 15, 17, 395, W);
+    // 출구 차단기와 표지
+    box(6, 22, 6, S4.WALL_X + 6, 11, 238, 0x444444);
+    for (let i = 0; i < 6; i++) box(3, 4, 16, S4.WALL_X + 6, 20, 248 + i * 16, i % 2 ? 0xFFFFFF : 0xE03A2E);
+    const tc = document.createElement("canvas"); tc.width = 256; tc.height = 112;
+    const g = tc.getContext("2d"); g.fillStyle = "#2E9E5B"; g.fillRect(0, 0, 256, 112);
+    g.fillStyle = "#fff"; g.font = "900 64px 'Noto Sans KR', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("출구 →", 128, 58);
+    const sign = new T.Mesh(new T.PlaneGeometry(40, 17), new T.MeshBasicMaterial({ map: new T.CanvasTexture(tc), side: T.DoubleSide }));
+    sign.position.set(S4.WALL_X + 9, 46, S4.AY); sign.rotation.y = -Math.PI / 2; scene.add(sign);
+    // 기둥
+    for (let x = 150; x < S4.WALL_X - 40; x += 180) { box(10, 60, 10, x, 30, 236, 0x9C978D); box(10, 60, 10, x, 30, 344, 0x9C978D); }
+    // 주차된 차
+    S4.parked.forEach(c => { const m = makeCarMesh(h, c.color); m.rotation.y = c.a < 0 ? Math.PI : 0; m.position.set(c.x, 0, c.y); scene.add(m); });
+    // 바깥 건물
+    for (let i = 0; i < 6; i++) { const hh = 80 + (i * 37) % 90; box(140, hh, 120, 120 + i * 160, hh / 2, 40, BCOL[i % 5]); box(140, hh, 120, 120 + i * 160, hh / 2, 560, BCOL[(i + 2) % 5]); }
+    const ped = makePedMesh(h); ped.visible = false; scene.add(ped);
+    return { ped };
+  },
+  reset3D(S, h) { h.obj.ped.visible = false; },
+  sync3D(S, h) {
+    const P = S.pedA;
+    h.obj.ped.visible = !!(P && !P.clear);
+    if (P) h.obj.ped.position.set(P.x, 0, P.y);
+  },
+  score: m => scoreS4(m)
+};
+
+/* ----------------- 상황 ⑤ 눈부심과 잘 안 들리는 사이렌 ----------------- */
+// 밤길 직선 도로. (1) 맞은편 차 상향등에 눈이 부셔 앞이 안 보이는 사이 보행자가 길을 건넘(증발 현상)
+// (2) 소리가 작고 먹먹하게 들리는 상태(노인성 난청 재현)에서 구급차가 뒤에서 다가옴
+const S5 = { X: CX + L / 2, Y0: 560 };
+const pos5 = s => ({ x: S5.X, y: S5.Y0 - s, a: -Math.PI / 2 });
+SIM[5] = {
+  pos: pos5,
+  startSpeech: "이번 상황은 귀가 잘 안 들리는 상태를 재현해서 소리가 작고 먹먹하게 들립니다.",
+  params(retest) {
+    const p = { ...CONFIG.s5, night: true };
+    if (retest) {
+      p.glareAt = rand(350, 700);
+      p.oncSpeed = rand(160, 210);
+      p.pedDist = rand(300, 360);
+      p.sirenDelay = rand(2, 5);
+    }
+    if (current.practice) p.timeLimit = 20;
+    return p;
+  },
+  init(S) {
+    S.onc = null; S.ped = null; S.pedDone = false; S.pedEndT = 0; S.amb = null; S.honked = false; S.endT = 0;
+    S.muffled = true;
+    S.m = { rtG: null, glareStart: null, vStart: null, vEnd: null, pedOk: null, crashPed: false,
+            ambT: null, stopAfter: null, timeout: false, cond: "밤 · 소리가 작게 들림(난청 재현)" };
+  },
+  step(S, dt) {
+    const p = S.p, me = pos5(S.s), front = pos5(S.s + 20);
+    if (current.practice && S.t > 18) { finish(); return; }
+    // (1) 상향등을 켠 맞은편 차
+    if (!S.onc && !current.practice && S.s >= p.glareAt && S.v >= 83) S.onc = { y: me.y - 900 };
+    if (S.onc) {
+      S.onc.y += p.oncSpeed * dt;
+      const dy = me.y - S.onc.y;
+      if (dy > 0) S.glare = Math.max(S.glare, Math.min(1, (560 - dy) / 260));
+      else S.glare = Math.max(0, S.glare - dt * 0.7);   // 눈부심은 차가 지나간 뒤에도 잠시 남음
+      if (S.m.glareStart === null && S.glare > 0.5) {
+        S.m.glareStart = S.t; S.m.vStart = S.v;
+        if (keys.down) S.m.rtG = 0;
+        S.ped = { x: CX - 6, y: me.y - p.pedDist };            // 불빛 속에서 길을 건너는 보행자
+      }
+      if (S.m.glareStart !== null && S.m.rtG === null && keys.down) S.m.rtG = S.t - S.m.glareStart;
+      if (S.m.glareStart !== null && S.m.vEnd === null && dy < 0 && S.glare < 0.6) S.m.vEnd = S.v;   // 다시 보이기 시작한 순간 속도
+    }
+    // 보행자
+    if (S.ped && !S.pedDone) {
+      S.ped.x += p.pedSpeed * dt;
+      const inLane = S.ped.x > CX - 2 && S.ped.x < CX + RW + 6;
+      if (inLane && Math.abs(front.y - S.ped.y) < 12 && S.v > 5 && S.m.pedOk !== false) {
+        S.m.pedOk = false; S.flash = "보행자 양보 위반"; S.flashT = 2; beep(330, 0.3);
+      }
+      if (Math.hypot(S.ped.x - me.x, S.ped.y - me.y) < 26 || Math.hypot(S.ped.x - front.x, S.ped.y - front.y) < 16) {
+        S.m.crashPed = true; crash(S, "보행자 충돌!"); return;
+      }
+      if (S.ped.x > CX + RW + 40 || me.y < S.ped.y - 60) { S.pedDone = true; S.pedEndT = S.t; if (S.m.pedOk === null) S.m.pedOk = true; }
+    }
+    // (2) 뒤에서 다가오는 구급차
+    if (!S.amb && !current.practice && S.pedDone && S.t - S.pedEndT >= p.sirenDelay) {
+      S.amb = { x: S5.X, y: me.y + 700, out: false, passed: false };
+      S.m.ambT = S.t;
+    }
+    S.edge = 0; S.siren = 0;
+    if (S.amb) {
+      const A = S.amb;
+      A.y -= p.ambSpeed * dt;
+      const gap = A.y - me.y - 42;                                     // 내 차 뒤 거리
+      if (!A.out && gap < 150) A.out = true;                           // 맞은편 차로로 비켜 추월
+      if (A.out) A.x = Math.max(CX - L / 2, A.x - 130 * dt);
+      if (!A.passed && A.y < me.y - 50) A.passed = true;
+      S.siren = 0.07 * Math.max(0, 1 - Math.abs(A.y - me.y) / 1000);
+      if (!A.passed && A.y - me.y < 850) S.edge = 1;                  // 차 안에 비치는 경광등 불빛
+      if (S.m.stopAfter === null && !A.passed && S.v < 5) S.m.stopAfter = S.t - S.m.ambT;
+      if (!S.honked && !A.passed && gap < 260 && S.v > 20) { S.honked = true; SND.ping(420, 0.5, 0.08); }
+      if (A.passed && A.y < me.y - 500) { S.endT += dt; if (S.endT > 0.6) { finish(); return; } }
+    }
+    $("instr").textContent = S.flash ? S.flash
+      : S.amb && S.amb.passed ? "구급차가 지나갔습니다"
+      : !S.onc && S.v < 83 ? "↑로 40km/h 정도까지 속도를 올리세요"
+      : "앞과 백미러를 살피며 주행하세요";
+  },
+  minimap(S) {
+    const me = pos5(S.s), off = 470 - me.y;
+    ctx.fillStyle = "#24331F"; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#7E7A72"; ctx.fillRect(CX - RW - 22, 0, 2 * RW + 44, CH);
+    ctx.fillStyle = "#2A2C30"; ctx.fillRect(CX - RW, 0, 2 * RW, CH);
+    ctx.fillStyle = "#F2C230"; ctx.fillRect(CX - 4, 0, 3, CH); ctx.fillRect(CX + 1, 0, 3, CH);
+    if (S.onc) drawCar(CX - L / 2, S.onc.y + off, Math.PI / 2, "#E8E8E8");
+    if (S.ped && !S.pedDone) drawPed(S.ped.x, S.ped.y + off);
+    if (S.amb) drawCar(S.amb.x, S.amb.y + off, -Math.PI / 2, Math.floor(S.t * 4) % 2 ? "#FF4040" : "#4070FF");
+    drawCar(me.x, me.y + off, me.a, "#F2A900", true);
+  },
+  build3D(h) {
+    const { scene, flat, box, T, M } = h;
+    const z1 = S5.Y0 + 900, z2 = S5.Y0 - 12000, len = z1 - z2, zc = (z1 + z2) / 2;
+    flat(4000, len + 2000, CX, zc, 0, 0x4E7D45);
+    flat(2 * RW + 44, len, CX, zc, 1, 0xB9B4A8);
+    flat(2 * RW, len, CX, zc, 2, 0x3A3D42);
+    [-2.5, 2.5].forEach(o => flat(2.5, len, CX + o, zc, 3, 0xF2C230));
+    flat(2.5, len, CX + RW - 4, zc, 3, 0xFFFFFF); flat(2.5, len, CX - RW + 4, zc, 3, 0xFFFFFF);
+    const lampTex = glowTexture("#FFD58A");
+    for (let z = z1, i = 0; z > z2; z -= 240, i++) {
+      const x = i % 2 ? CX + RW + 26 : CX - RW - 26;
+      box(2, 60, 2, x, 30, z, 0x55585E);
+      const s = new T.Sprite(new T.SpriteMaterial({ map: lampTex, blending: T.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
+      s.scale.set(26, 26, 1); s.position.set(x + (i % 2 ? -8 : 8), 60, z); scene.add(s);
+      const hh = 60 + (i * 41) % 120;
+      box(110, hh, 150, CX + RW + 120, hh / 2, z - 40, BCOL[i % 5]);
+      box(110, hh + 15, 150, CX - RW - 120, (hh + 15) / 2, z + 40, BCOL[(i + 2) % 5]);
+    }
+    // 상향등을 켠 맞은편 차
+    const onc = makeCarMesh(h, "#E8E8E8");
+    [-8, 8].forEach(x => { const g = makeGlow("#FFFBEA", 70); g.position.set(x, 10, 24); onc.add(g); });
+    scene.add(onc);
+    // 구급차
+    const amb = new T.Group();
+    const body = new T.Mesh(new T.BoxGeometry(26, 26, 56), M(0xF4F4F2)); body.position.y = 15; amb.add(body);
+    const stripe = new T.Mesh(new T.BoxGeometry(26.4, 4, 56.4), M(0xE03A2E)); stripe.position.y = 13; amb.add(stripe);
+    const red = new T.MeshBasicMaterial({ color: 0xFF2020 }), blue = new T.MeshBasicMaterial({ color: 0x2060FF });
+    const lr = new T.Mesh(new T.BoxGeometry(9, 4, 6), red); lr.position.set(-6, 30, 18); amb.add(lr);
+    const lb = new T.Mesh(new T.BoxGeometry(9, 4, 6), blue); lb.position.set(6, 30, 18); amb.add(lb);
+    const gr = makeGlow("#FF3030", 40), gb = makeGlow("#3070FF", 40);
+    gr.position.set(-6, 32, 18); gb.position.set(6, 32, 18); amb.add(gr); amb.add(gb);
+    [-8, 8].forEach(x => { const g = makeGlow("#FFFBEA", 26); g.position.set(x, 10, 29); amb.add(g); });
+    amb.rotation.y = Math.PI; scene.add(amb);
+    const head = new T.SpotLight(0xFFF2CC, 1.6, 900, 0.5, 0.6, 1); scene.add(head); scene.add(head.target);
+    const ped = makePedMesh(h); scene.add(ped);
+    return { onc, amb, red, blue, gr, gb, ped, head };
+  },
+  reset3D(S, h) { h.obj.onc.visible = false; h.obj.amb.visible = false; h.obj.ped.visible = false; },
+  sync3D(S, h) {
+    const o = h.obj, me = pos5(S.s);
+    o.head.position.set(me.x - 4, 12, me.y - 18); o.head.target.position.set(me.x - 4, 0, me.y - 400);
+    o.onc.visible = !!S.onc; if (S.onc) o.onc.position.set(CX - L / 2, 0, S.onc.y);
+    o.ped.visible = !!(S.ped && !S.pedDone); if (S.ped) o.ped.position.set(S.ped.x, 0, S.ped.y);
+    o.amb.visible = !!S.amb;
+    if (S.amb) {
+      o.amb.position.set(S.amb.x, 0, S.amb.y);
+      const on = Math.floor(S.t * 4) % 2 === 0;
+      o.red.color.setHex(on ? 0xFF2020 : 0x401010); o.blue.color.setHex(on ? 0x101840 : 0x2060FF);
+      o.gr.visible = on; o.gb.visible = !on;
+    }
+  },
+  score: m => scoreS5(m)
+};
+
+/* ---------- 공통: 시작, 반복, 충돌, 물리 ---------- */
+function crash(S, text) { S.flash = text; S.crash = 1.6; beep(200, 0.6); }
+
+function startDrive() {
+  if (current.retest && !results[current.id]?.education?.complete) { renderEdu(); return; }
+  const mod = SIM[current.id];
+  SND.ensure();
+  sim = { p: mod.params(current.retest), s: 0, v: 0, t: 0, done: false, crash: 0, flash: "", flashT: 0,
+          prevUp: false, count: 5, lastFlash: "", weather: pickWeather(), wheel: 0, glare: 0, edge: 0, siren: 0, muffled: false, notice: "" };
+  mod.init(sim);
+  speak(`${current.practice ? "연습 주행입니다. " : ""}${mod.startSpeech || ""} 날씨는 ${sim.weather.name}입니다. ${sim.weather.note}`);
+  setKey("up", false); setKey("down", false);
+  show("drive");
+  $("practiceTag").hidden = !current.practice;
+  $("cv").hidden = !CONFIG.showMinimap && !!window.THREE;
+  $("stage").classList.toggle("no3d", !window.THREE);   // 3D를 못 불러오면 위에서 본 화면을 크게
+  $("glare").style.opacity = 0; $("edgeflash").style.opacity = 0;
+  $("cockpit").classList.toggle("wiping", sim.weather.id === "rain" || sim.weather.id === "snow");
+  $("ckWx").textContent = sim.weather.name;
+  WX.reset(sim.weather.id);
+  reset3D();
+  lastT = performance.now();
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(loop);
+}
+
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  update(dt);
+  if (sim.done) return;            // 끝난 순간 다음 상황으로 넘어갔으면 그리지 않음
+  draw(dt);
+  raf = requestAnimationFrame(loop);
+}
+
+function update(dt) {
+  const S = sim, c = CONFIG.car, W = S.weather;
+  if (S.count > 0) {                       // 시작 전 카운트다운 (날씨 안내 포함)
+    S.count -= dt;
+    const n = Math.ceil(S.count);
+    $("count").hidden = S.count <= 0;
+    $("countNum").textContent = n > 3 ? "준비" : n;
+    $("countSub").textContent = `날씨: ${W.name}` + (SIM[current.id].gearStart ? ` · 기어 ${SIM[current.id].gearStart}` : "");
+    $("instr").textContent = "발을 페달에 올리고 준비하세요";
+    return;
+  }
+  S.t += dt;
+  if (S.flashT > 0 && (S.flashT -= dt) <= 0 && !S.crash) S.flash = "";
+  if (S.crash) { S.crash -= dt; if (S.crash <= 0) finish(); return; }
+  // 페달 → 속도 (비·눈이면 미끄러워 제동·가속이 약해짐)
+  const reversing = current.id === 4 && S.phase === "R";
+  const maxV = reversing ? S.p.reverseMaxKmh / CONFIG.kmhPerPx : S.p.maxSpeed || c.maxSpeed;
+  if (keys.down) S.v -= c.brake * W.brake * dt;
+  else if (keys.up) S.v += (reversing ? S.p.reverseAccel : c.accel) * W.accel * dt;
+  else S.v -= c.drag * dt;
+  S.v = Math.max(0, Math.min(maxV, S.v));
+  S.s += S.v * dt;
+  SIM[current.id].step(S, dt);
+  S.prevUp = keys.up;
+  if (!S.done && !S.crash && S.t >= S.p.timeLimit) { S.m.timeout = true; finish(); }
+  const kmh = Math.round(S.v * CONFIG.kmhPerPx);
+  $("spd").textContent = kmh + " km/h";
+  $("gear").textContent = "기어 " + (S.gear || "D");
+  $("tmr").textContent = Math.max(0, Math.ceil(S.p.timeLimit - S.t)) + "초";
+}
+
+/* ---------- 그리기 ---------- */
+const ctx = $("cv").getContext("2d");
+const BCOL = [0xA79C8E, 0x7F8A99, 0xC2B49A, 0x8E7F72, 0x9AA5B1];
+function draw(dt = 0.016) {
+  const S = sim, mod = SIM[current.id];
+  mod.minimap(S);
+  // 경고: 소리를 잘 못 들어도 알 수 있도록 경고 띠와 빨간 테두리를 함께 표시
+  $("alert").hidden = !S.flash; $("alert").textContent = S.flash;
+  $("stage").classList.toggle("warn", !!S.flash);
+  if (S.flash && S.flash !== S.lastFlash) { S.lastFlash = S.flash; speak(S.flash); }
+  if (S.count <= 0) $("count").hidden = true;
+  $("notice").hidden = !S.notice; $("notice").textContent = S.notice;
+  // 후방 카메라 모드
+  const rear = !!(mod.camera && mod.camera(S)) && !!window.THREE;
+  $("rearcam").hidden = !rear; $("stage").classList.toggle("rear", rear);
+  if (rear && mod.sensor) {
+    const d = mod.sensor(S), lit = d < 22 ? 4 : d < 42 ? 3 : d < 62 ? 2 : d < 85 ? 1 : 0;
+    document.querySelectorAll("#sensor i").forEach((el, i) => el.classList.toggle("on", i < lit));
+    $("sensorTxt").textContent = d < 150 ? `뒤 장애물까지 약 ${(Math.max(0, d) * PX_TO_M).toFixed(1)}m` : "뒤쪽 장애물 없음";
+    $("rmove").hidden = !(S.v > 2 && S.gear === "R");
+  }
+  // 운전석 계기판·핸들
+  const kmh = S.v * CONFIG.kmhPerPx;
+  $("ckNeedle").setAttribute("transform", `rotate(${-120 + Math.min(kmh, 120) / 120 * 240} 235 512)`);
+  $("ckSpd").textContent = Math.round(kmh);
+  $("ckGear").textContent = S.gear || "D";
+  const target = mod.steer ? mod.steer(S) : 0;
+  S.wheel += (target - S.wheel) * Math.min(1, dt * 5);
+  $("ckWheel").setAttribute("transform", `rotate(${S.wheel.toFixed(1)} 280 610)`);
+  // 눈부심, 긴급차 불빛 반사
+  $("glare").style.opacity = (S.glare * 0.97).toFixed(3);
+  $("edgeflash").style.opacity = S.edge ? 0.4 : 0;
+  if (S.edge) $("edgeflash").style.setProperty("--ef", Math.floor(S.t * 4) % 2 ? "#FF2A2A" : "#2A6BFF");
+  WX.draw(S, dt);
+  SND.update(S);
+  render3D();
+}
+function drawCar(x, y, a, color, mine, brake) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2);
+  ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fillRect(-10, -18, 24, 42);
+  ctx.fillStyle = color; ctx.fillRect(-12, -21, 24, 42);
+  ctx.fillStyle = "#1B2533"; ctx.fillRect(-9, -12, 18, 9); ctx.fillRect(-9, 9, 18, 6);
+  ctx.fillStyle = "#FFF6C2"; ctx.fillRect(-11, -22, 6, 3); ctx.fillRect(5, -22, 6, 3);
+  ctx.fillStyle = brake ? "#FF2A1A" : "#6A1A1A"; ctx.fillRect(-11, 19, 6, 3); ctx.fillRect(5, 19, 6, 3);
+  if (brake) { ctx.fillStyle = "rgba(255,42,26,0.35)"; ctx.fillRect(-16, 20, 32, 10); }
+  if (mine) { ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 3; ctx.strokeRect(-12, -21, 24, 42); }
+  ctx.restore();
+}
+function drawPed(x, y) {
+  ctx.fillStyle = "#FF7A1A"; ctx.beginPath(); ctx.ellipse(x, y, 11, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#F1C9A5"; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
+}
+
+/* ---------- 비·눈 효과 (앞유리 위에 그림) ---------- */
+const WX = {
+  parts: [], drops: [], kind: "clear",
+  reset(kind) {
+    this.kind = kind; this.parts = []; this.drops = [];
+    const n = kind === "rain" ? 170 : kind === "snow" ? 150 : 0;
+    for (let i = 0; i < n; i++) this.parts.push({ x: Math.random(), y: Math.random(), s: rand(0.6, 1.4) });
+    if (kind === "rain") for (let i = 0; i < 45; i++) this.drops.push({ x: Math.random(), y: Math.random() * 0.7, r: rand(1.5, 4), a: rand(0.15, 0.4) });
+  },
+  draw(S, dt) {
+    const cv = $("wx"), st = $("stage").getBoundingClientRect();
+    const w = Math.round(st.width), h = Math.round(st.height);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const g = cv.getContext("2d"); g.clearRect(0, 0, w, h);
+    if (this.kind === "fog") { g.fillStyle = "rgba(220,224,228,0.18)"; g.fillRect(0, 0, w, h); return; }
+    if (this.kind === "clear") return;
+    const sp = 0.3 + S.v / 200;
+    if (this.kind === "rain") {
+      g.strokeStyle = "rgba(210,225,240,0.55)"; g.lineWidth = 1.2; g.beginPath();
+      this.parts.forEach(p => {
+        p.y += dt * 1.6 * p.s * (1 + sp); p.x -= dt * 0.08 * sp;
+        if (p.y > 1) { p.y -= 1; p.x = Math.random(); } if (p.x < 0) p.x += 1;
+        const x = p.x * w, y = p.y * h; g.moveTo(x, y); g.lineTo(x - 3 * sp, y + 16 * p.s);
+      });
+      g.stroke();
+      this.drops.forEach(d => { g.fillStyle = `rgba(230,240,250,${d.a})`; g.beginPath(); g.arc(d.x * w, d.y * h, d.r, 0, Math.PI * 2); g.fill(); });
+    } else {
+      g.fillStyle = "rgba(255,255,255,0.85)";
+      this.parts.forEach(p => {
+        p.y += dt * 0.18 * p.s * (1 + sp); p.x += dt * (0.03 * Math.sin(p.y * 12 + p.s * 5) - 0.05 * sp * (p.x - 0.5));
+        if (p.y > 1) { p.y -= 1; p.x = Math.random(); }
+        g.beginPath(); g.arc(((p.x % 1) + 1) % 1 * w, p.y * h, 1.6 * p.s + 0.6, 0, Math.PI * 2); g.fill();
+      });
+    }
+  }
+};
+
+/* =========================================================
+   1인칭 3D 화면 (three.js) — 2D 좌표를 그대로 사용
+   x(px) → 3D x, y(px) → 3D z, 높이는 px 단위(약 1px = 7.5cm)
+   상황마다 장면을 따로 만들어 두고, 날씨에 따라 안개·빛을 바꾼다
+   ========================================================= */
+let three = null;
+function initRenderer() {
+  if (three || !window.THREE) return;
+  const T = THREE;
+  const renderer = new T.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  $("view3d").appendChild(renderer.domElement);
+  const cam = new T.PerspectiveCamera(72, 4 / 3, 2, 3000);
+  const mcam = new T.PerspectiveCamera(32, 184 / 44, 2, 2000);       // 룸미러
+  three = { T, renderer, cam, mcam, scenes: {}, W: 800, H: 600 };
+  window.addEventListener("resize", size3D);
+}
+function makeScene() {
+  const T = THREE, scene = new T.Scene();
+  scene.background = new T.Color(0xA9CFEA); scene.fog = new T.Fog(0xA9CFEA, 500, 1600);
+  const hemi = new T.HemisphereLight(0xffffff, 0x5a7a4a, 0.9); scene.add(hemi);
+  const sun = new T.DirectionalLight(0xffffff, 0.55); sun.position.set(-300, 500, 250); scene.add(sun);
+  const mats = {};
+  const M = c => mats[c] || (mats[c] = new T.MeshLambertMaterial({ color: c }));
+  const flat = (w, d, x, z, y, c) => { const m = new T.Mesh(new T.PlaneGeometry(w, d), M(c)); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); scene.add(m); };
+  const box = (w, h, d, x, y, z, c) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), M(c)); m.position.set(x, y, z); scene.add(m); return m; };
+  return { T, scene, M, flat, box, hemi, sun, mats };
+}
+function glowTexture(color) {
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, "#FFFFFF"); gr.addColorStop(0.25, color); gr.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+function makeGlow(color, size) {
+  const T = THREE, s = new T.Sprite(new T.SpriteMaterial({ map: glowTexture(color), blending: T.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
+  s.scale.set(size, size, 1); return s;
+}
+// 날씨·밤에 맞춰 장면의 하늘, 안개, 빛, 눈 덮인 땅을 바꿈
+function applyWeather3D(h, S) {
+  const W = S.weather, night = !!S.p.night;
+  const sky = night ? (W.id === "clear" ? 0x0B1424 : W.id === "snow" ? 0x222A36 : 0x161C26) : W.sky;
+  h.scene.background.setHex(sky); h.scene.fog.color.setHex(sky);
+  h.scene.fog.near = W.near * (night ? 0.6 : 1); h.scene.fog.far = W.far * (night ? 0.6 : 1);
+  h.hemi.intensity = (night ? 0.16 : 0.9) * W.light; h.sun.intensity = (night ? 0.04 : 0.55) * W.light;
+  if (!h.orig) h.orig = {};
+  [[0x4E7D45, 0xDCE4EA], [0xB9B4A8, 0xE6EAEE], [0x3E7A3A, 0xD5DEE4]].forEach(([k, snow]) => {
+    const m = h.mats[k]; if (!m) return;
+    m.color.setHex(W.id === "snow" ? snow : k);
+  });
+}
+function size3D() {
+  if (!three) return;
+  const r = $("stage").getBoundingClientRect();
+  if (!r.width) return;
+  three.W = r.width; three.H = r.height;
+  three.renderer.setSize(r.width, r.height, false);
+  three.cam.aspect = r.width / r.height; three.cam.updateProjectionMatrix();
+}
+function makeCarMesh(h, color) {
+  const { T, M } = h, g = new T.Group();
+  const body = new T.Mesh(new T.BoxGeometry(24, 11, 42), M(new T.Color(color).getHex())); body.position.y = 9; g.add(body);
+  const cab = new T.Mesh(new T.BoxGeometry(20, 9, 22), M(0x1B2533)); cab.position.set(0, 19, 2); g.add(cab);
+  [-8, 8].forEach(x => { const l = new T.Mesh(new T.BoxGeometry(5, 3, 1), M(0xFFF6C2)); l.position.set(x, 10, 21); g.add(l); });
+  const rearMat = new T.MeshBasicMaterial({ color: 0x5A1414 });       // 차마다 따로 (브레이크등 켜기용)
+  [-8, 8].forEach(x => { const l = new T.Mesh(new T.BoxGeometry(6, 3.5, 1), rearMat); l.position.set(x, 11, -21.2); g.add(l); });
+  g.userData.rearMat = rearMat;
+  return g;
+}
+function makePedMesh(h) {
+  const { T, M } = h, ped = new T.Group();
+  const add = (geo, c, y) => { const m = new T.Mesh(geo, M(c)); m.position.y = y; ped.add(m); };
+  add(new T.CylinderGeometry(3.5, 3.5, 9, 10), 0x2B3340, 4.5);
+  add(new T.CylinderGeometry(4.5, 4, 11, 10), 0xFF7A1A, 14.5);
+  add(new T.SphereGeometry(3.6, 12, 10), 0xF1C9A5, 23.5);
+  return ped;
+}
+function reset3D() {
+  initRenderer(); if (!three) return;
+  const id = current.id;
+  if (!three.scenes[id]) { const h = makeScene(); h.obj = SIM[id].build3D(h); three.scenes[id] = h; }
+  const h = three.scenes[id];
+  SIM[id].reset3D(sim, h);
+  applyWeather3D(h, sim);
+  size3D();
+}
+function render3D() {
+  if (!three || !sim) return;
+  const h = three.scenes[current.id]; if (!h) return;
+  const mod = SIM[current.id], cv = mod.camera ? mod.camera(sim) : null, R = three.renderer;
+  mod.sync3D(sim, h);
+  if (cv) {                                   // 후방 카메라
+    const dx = Math.cos(cv.a), dz = Math.sin(cv.a);
+    three.cam.position.set(cv.x, cv.h, cv.z);
+    three.cam.lookAt(cv.x + dx * 100, cv.h - 6, cv.z + dz * 100);
+    R.render(h.scene, three.cam);
+    return;
+  }
+  const me = mod.pos(sim.s);
+  const dx = Math.cos(me.a), dz = Math.sin(me.a), lx = Math.sin(me.a), lz = -Math.cos(me.a);
+  const cx = me.x + dx * 2 + lx * 5, cz = me.y + dz * 2 + lz * 5;   // 운전석(왼쪽 좌석)
+  three.cam.position.set(cx, 16, cz);
+  three.cam.lookAt(cx + dx * 100, 12, cz + dz * 100);
+  R.render(h.scene, three.cam);
+  // 룸미러: 뒤쪽 모습을 거울 자리에 작게 그림
+  const W = three.W, H = three.H, mx = 308 / 800 * W, my = 24 / 600 * H, mw = 184 / 800 * W, mh = 44 / 600 * H;
+  three.mcam.aspect = mw / mh; three.mcam.updateProjectionMatrix();
+  three.mcam.position.set(cx + lx * -5, 19, cz + lz * -5);
+  three.mcam.lookAt(cx - dx * 100, 14, cz - dz * 100);
+  R.setScissorTest(true); R.setScissor(mx, H - my - mh, mw, mh); R.setViewport(mx, H - my - mh, mw, mh);
+  R.render(h.scene, three.mcam);
+  R.setScissorTest(false); R.setViewport(0, 0, W, H);
+}
+
+/* ---------- 점수 계산 ---------- */
+function reactionScore(rt, max) {
+  const r = CONFIG.reaction;
+  if (rt === null) return 0;
+  if (rt <= r.full) return max;
+  if (rt <= r.mid) return Math.round(max * 0.7);
+  if (rt <= r.low) return Math.round(max * 0.4);
+  return Math.round(max * 0.1);
+}
+function scoreS1(m) {
+  const p = CONFIG.s1, plus = [], minus = [];
+  let entry = 0;
+  if (m.gap === null) minus.push("시간 안에 교차로에 진입하지 못했습니다.");
+  else if (m.gap >= p.safeGap) { entry = 40; plus.push("맞은편 차와 충분한 간격을 두고 진입했습니다."); }
+  else if (m.gap >= p.okGap) { entry = 20; minus.push("진입 간격이 조금 짧았습니다. 한 대 더 보내고 출발해 보세요."); }
+  else minus.push("맞은편 차가 가까울 때 진입했습니다.");
+  const pedSeen = m.pedAppear !== null;
+  const react = pedSeen ? reactionScore(m.rt, 30) : 0;
+  if (pedSeen && m.rt !== null && m.rt <= CONFIG.reaction.full) plus.push("보행자를 보고 빠르게 브레이크를 밟았습니다.");
+  else if (pedSeen) minus.push("보행자를 본 뒤 브레이크가 늦었습니다.");
+  const yieldPts = pedSeen && m.yieldOk ? 30 : 0;
+  if (pedSeen && m.yieldOk) plus.push("횡단보도 앞에서 보행자에게 양보했습니다.");
+  else if (pedSeen) minus.push("보행자가 건너는 중에 횡단보도에 들어갔습니다.");
+  let total = entry + react + yieldPts;
+  if (m.crashCar) { total -= CONFIG.collisionPenalty; minus.unshift("맞은편 차와 충돌했습니다."); }
+  if (m.crashPed) { total -= CONFIG.collisionPenalty; minus.unshift("보행자와 충돌했습니다."); }
+  total = Math.max(0, total);
+  const rows = [
+    ["맞은편 차로에 들어갈 때 맞은편 차까지", m.gap === null ? "진입 안 함" : m.gap === Infinity ? "다가오는 차 없음" : m.gap.toFixed(1) + "초", `${entry} / 40`],
+    ["보행자 발견 후 브레이크까지", !pedSeen ? "-" : m.rt === null ? "브레이크 안 밟음" : m.rt.toFixed(2) + "초", `${react} / 30`],
+    ["횡단보도 앞 양보", !pedSeen ? "-" : m.yieldOk ? "양보함" : "양보 안 함", `${yieldPts} / 30`],
+    ["충돌", m.crashCar ? "차량" : m.crashPed ? "보행자" : "없음", (m.crashCar || m.crashPed) ? `−${CONFIG.collisionPenalty}` : "0"]
+  ];
+  return { total, rows, plus: plus.slice(0, 1), minus: minus };
+}
+function scoreS2(m) {
+  const p = CONFIG.s2, plus = [], minus = [];
+  const hw = m.hwTime > 0.5 ? m.hwSum / m.hwTime : null;
+  let hwPts = 0;
+  if (hw === null) minus.push("앞차를 따라 주행하지 않았습니다.");
+  else if (hw >= p.safeHeadway) { hwPts = 30; plus.push("앞차와 충분한 안전거리를 유지했습니다."); }
+  else if (hw >= p.okHeadway) { hwPts = 15; minus.push("앞차와 간격이 조금 가까웠습니다. 2초 이상 떨어져 따라가 보세요."); }
+  else minus.push("앞차에 너무 붙어서 따라갔습니다.");
+  const happened = m.brakeStart !== null;
+  const react = happened ? reactionScore(m.rt, 40) : 0;
+  if (!happened) minus.push("앞차가 멈추는 상황까지 가지 못했습니다.");
+  else if (m.rt !== null && m.rt <= CONFIG.reaction.full) plus.push("앞차 브레이크등을 보고 빠르게 브레이크를 밟았습니다.");
+  else minus.push("앞차 브레이크등을 본 뒤 브레이크가 늦었습니다.");
+  let stopPts = 0;
+  if (happened && !m.crashCar && m.finalGap !== null) {
+    if (m.finalGap >= p.safeStop) { stopPts = 30; plus.push("앞차와 여유 있게 멈췄습니다."); }
+    else if (m.finalGap >= p.okStop) { stopPts = 15; minus.push("앞차 바로 뒤에 아슬아슬하게 멈췄습니다."); }
+    else minus.push("앞차에 거의 닿을 듯이 멈췄습니다.");
+  }
+  let total = hwPts + react + stopPts;
+  if (m.crashCar) { total -= CONFIG.collisionPenalty; minus.unshift("앞차와 충돌했습니다."); }
+  total = Math.max(0, total);
+  const rows = [
+    ["따라갈 때 앞차와의 시간 간격(평균)", hw === null ? "-" : hw.toFixed(1) + "초", `${hwPts} / 30`],
+    ["앞차 브레이크등 → 내 브레이크까지", !happened ? "-" : m.rt === null ? "브레이크 안 밟음" : m.rt.toFixed(2) + "초", `${react} / 40`],
+    ["멈췄을 때 앞차와의 거리", m.crashCar ? "충돌" : m.finalGap === null ? "-" : "약 " + (m.finalGap * PX_TO_M).toFixed(1) + "m", `${stopPts} / 30`],
+    ["충돌", m.crashCar ? "앞차" : "없음", m.crashCar ? `−${CONFIG.collisionPenalty}` : "0"]
+  ];
+  return { total, rows, plus: plus.slice(0, 1), minus: minus };
+}
+
+function scoreS3(m) {
+  const p = CONFIG.s3, plus = [], minus = [];
+  let sp = 0;
+  if (m.approachKmh === null) minus.push("횡단보도까지 가지 못했습니다.");
+  else if (m.approachKmh <= p.safeKmh) { sp = 30; plus.push("횡단보도에 가까워지며 속도를 충분히 줄였습니다."); }
+  else if (m.approachKmh <= p.okKmh) { sp = 15; minus.push("횡단보도 앞에서는 속도를 조금 더 줄여 보세요."); }
+  else minus.push("횡단보도에 빠른 속도로 다가갔습니다.");
+  const seen = m.pedAppear !== null;
+  const react = seen ? reactionScore(m.rt, 40) : 0;
+  if (seen && m.rt !== null && m.rt <= CONFIG.reaction.full) plus.push("보행자를 보고 빠르게 브레이크를 밟았습니다.");
+  else if (seen) minus.push("보행자를 본 뒤 브레이크가 늦었습니다.");
+  const yieldPts = seen && m.yieldOk && !m.crashPed ? 30 : 0;
+  if (seen && m.yieldOk && !m.crashPed) plus.push("횡단보도 앞에서 멈춰 보행자에게 양보했습니다.");
+  else if (seen) minus.push("보행자가 건너는 중에 횡단보도에 들어갔습니다.");
+  let total = sp + react + yieldPts;
+  if (m.crashPed) { total -= CONFIG.collisionPenalty; minus.unshift("보행자와 충돌했습니다."); }
+  total = Math.max(0, total);
+  const rows = [
+    ["조건", m.cond, "-"],
+    ["보행자가 나오기 직전 속도", m.approachKmh === null ? "-" : Math.round(m.approachKmh) + " km/h", `${sp} / 30`],
+    ["보행자 발견 후 브레이크까지", !seen ? "-" : m.rt === null ? "브레이크 안 밟음" : m.rt.toFixed(2) + "초", `${react} / 40`],
+    ["횡단보도 앞 정지·양보", !seen ? "-" : m.crashPed ? "충돌" : m.yieldOk ? "양보함" : "양보 안 함", `${yieldPts} / 30`],
+    ["충돌", m.crashPed ? "보행자" : "없음", m.crashPed ? `−${CONFIG.collisionPenalty}` : "0"]
+  ];
+  return { total, rows, plus: plus.slice(0, 1), minus: minus };
+}
+
+function scoreS4(m) {
+  const p = CONFIG.s4, plus = [], minus = [];
+  const reversePts = m.reverseMaxKmh <= p.reverseSafeKmh ? 10 : m.reverseMaxKmh <= p.reverseOkKmh ? 5 : 0;
+  const forwardPts = m.forwardMaxKmh <= p.safeKmh ? 5 : m.forwardMaxKmh <= p.okKmh ? 2 : 0;
+  const slow = reversePts + forwardPts;
+  if(reversePts < 10) minus.push("후진 속도가 교육용 저속 목표보다 높았습니다. 가속을 짧게 누르고 미리 제동하세요.");
+  if(forwardPts < 5) minus.push("출차 중 전진 속도를 줄이세요.");
+  if(m.unsafeEnd) minus.unshift("후진 종료 지점 전에 직접 정지하지 못했습니다.");
+  if(m.unsafePass) minus.unshift("보행자가 지나가는 구간을 정지·양보 없이 통과했습니다.");
+  const seenA = m.appearA !== null, seenB = m.surgeT !== null;
+  const ra = seenA ? reactionScore(m.rtA, 30) : 0;
+  const rb = seenB ? reactionScore(m.rtB, 25) : 0;
+  if (seenB && m.rtB !== null && m.rtB <= CONFIG.reaction.full) plus.push("차가 빨라지자 바로 브레이크를 밟았습니다.");
+  else if (seenB) minus.push("차가 빨라졌을 때 브레이크가 늦었습니다.");
+  const wrongPts = seenA && seenB ? (m.wrong === 0 ? 30 : m.wrong === 1 ? 15 : 0) : 0;
+  if (m.wrong === 0 && (seenA || seenB)) plus.unshift("돌발 상황에서 페달을 한 번도 헷갈리지 않았습니다.");
+  else if (m.wrong > 0) minus.unshift(`돌발 상황에서 가속 페달을 ${m.wrong}번 눌렀습니다.`);
+  let total = slow + ra + rb + wrongPts;
+  if (m.unsafeEnd || m.unsafePass) total = Math.min(total, 49);
+  if (m.crashPed) { total -= CONFIG.collisionPenalty; minus.unshift("후진 중 보행자와 충돌했습니다."); }
+  if (m.crashWall) { total -= CONFIG.collisionPenalty; minus.unshift("출구 차단기와 충돌했습니다."); }
+  total = Math.max(0, total);
+  const rows = [
+    ["조건", m.cond, "-"],
+    ["후진 최고 속도 (교육용 목표 5km/h 이하)", m.reverseMaxKmh.toFixed(1) + " km/h", `${reversePts} / 10`],
+    ["출차 전진 최고 속도 (돌발 급가속 제외)", m.forwardMaxKmh.toFixed(1) + " km/h", `${forwardPts} / 5`],
+    ["후진 종료 전 직접 정지", m.reverseStop ? "정지 확인" : "정지 미확인", "참고"],
+    ["후진 중 정지·양보 실패", m.unsafeEnd || m.unsafePass ? "있음 · 학습 점수 49점 이하로 제한" : "없음", "참고"],
+    ["후진 중 보행자 → 브레이크까지", !seenA ? "-" : m.rtA === null ? "브레이크 안 밟음" : m.rtA.toFixed(2) + "초", `${ra} / 30`],
+    ["급가속 → 브레이크까지", !seenB ? "-" : m.rtB === null ? "브레이크 안 밟음" : m.rtB.toFixed(2) + "초", `${rb} / 25`],
+    ["돌발 상황 중 가속 페달 오조작", m.wrong + "회", `${wrongPts} / 30`],
+    ["잘못 누른 뒤 브레이크로 바꾸기까지", m.firstWrong === null ? "-" : m.corr === null ? "바꾸지 못함" : m.corr.toFixed(2) + "초", "참고"],
+    ["충돌", m.crashPed ? "보행자" : m.crashWall ? "출구 차단기" : "없음", (m.crashPed || m.crashWall) ? `−${CONFIG.collisionPenalty}` : "0"]
+  ];
+  return { total, rows, plus: plus.slice(0, 1), minus: minus };
+}
+
+function scoreS5(m) {
+  const p = CONFIG.s5, plus = [], minus = [];
+  const g = m.glareStart !== null;
+  const rg = g ? reactionScore(m.rtG, 25) : 0;
+  if (g && m.rtG !== null && m.rtG <= CONFIG.reaction.full) plus.push("눈이 부시자 바로 브레이크를 밟았습니다.");
+  else if (g) minus.push("눈이 부신 뒤 브레이크가 늦었습니다.");
+  let slow = 0, ratio = null;
+  if (g && m.vStart > 0 && m.vEnd !== null) {
+    ratio = m.vEnd / m.vStart;
+    if (ratio <= 0.6) slow = 25; else if (ratio <= 0.85) slow = 12;
+  }
+  if (g && slow === 25) plus.push("앞이 안 보이는 동안 속도를 충분히 줄였습니다.");
+  else if (g) minus.push("앞이 안 보이는 동안 속도를 더 줄여야 합니다.");
+  const pedPts = g && m.pedOk && !m.crashPed ? 20 : 0;
+  if (g && !pedPts) minus.unshift("불빛 속에서 길을 건너던 보행자를 피하지 못했습니다.");
+  let amb = 0;
+  if (m.ambT !== null) {
+    if (m.stopAfter !== null && m.stopAfter <= p.yieldFast) { amb = 30; plus.push("구급차를 알아채고 바로 멈춰 길을 비켜 주었습니다."); }
+    else if (m.stopAfter !== null) { amb = 15; minus.push("구급차를 늦게 알아챘습니다. 백미러를 더 자주 보세요."); }
+    else minus.push("구급차가 지나갈 때까지 멈추지 않았습니다.");
+  }
+  let total = rg + slow + pedPts + amb;
+  if (m.crashPed) { total -= CONFIG.collisionPenalty; minus.unshift("보행자와 충돌했습니다."); }
+  total = Math.max(0, total);
+  const kmh = v => Math.round(v * CONFIG.kmhPerPx);
+  const rows = [
+    ["조건", m.cond, "-"],
+    ["눈부심 → 브레이크까지", !g ? "-" : m.rtG === null ? "브레이크 안 밟음" : m.rtG.toFixed(2) + "초", `${rg} / 25`],
+    ["눈부신 동안 속도 변화", !g || m.vEnd === null ? "-" : `${kmh(m.vStart)} → ${kmh(m.vEnd)} km/h`, `${slow} / 25`],
+    ["불빛 속 보행자", !g ? "-" : m.crashPed ? "충돌" : m.pedOk ? "양보함" : "양보 안 함", `${pedPts} / 20`],
+    ["구급차가 나타난 뒤 멈추기까지", m.ambT === null ? "-" : m.stopAfter === null ? "멈추지 않음" : m.stopAfter.toFixed(1) + "초", `${amb} / 30`],
+    ["충돌", m.crashPed ? "보행자" : "없음", m.crashPed ? `−${CONFIG.collisionPenalty}` : "0"]
+  ];
+  return { total, rows, plus: plus.slice(0, 1), minus: minus };
+}
+
+/* ---------- 등급 ---------- */
+function gradeOf(score) {
+  const g = CONFIG.grade;
+  if (score >= g.high) return { key: "high", label: "양호", text: "안전운전 습관 유지" };
+  if (score >= g.mid) return { key: "mid", label: "주의", text: "감점 원인 중심 보완교육" };
+  return { key: "low", label: "위험", text: "기본 안전수칙 집중교육 및 재평가" };
+}
+/* ---------- 고령운전자 대상 근거 자료 (모든 검사를 마친 뒤 결과 화면에 표시) ---------- */
+const EVIDENCE = {
+  overall: { text: "65세 이상 운전자가 낸 사고의 사망자는 전체 교통사고 사망자의 23.4%(2020년)에서 30.1%(2024년)로 계속 늘고 있습니다.",
+    src: "한국교통안전공단, 교통사고분석시스템(TAAS) 인용 · 비즈워치 2025.9.19", url: "https://news.bizwatch.co.kr/article/real_estate/2025/09/19/0019" },
+  items: [
+    { id: 1, why: "교차로 좌회전은 맞은편 차, 신호, 보행자를 한꺼번에 살펴야 해서 정보 처리 속도가 느려진 고령운전자에게 특히 어렵습니다.",
+      facts: [
+        { text: "65세 이상과 25세 이하 운전자의 사망 사고를 비교한 연구에서 고령운전자는 교차로 좌회전 상황에서 상대적으로 사고가 더 많았습니다.",
+          src: "도로교통공단 「고령 운전자의 주요 교통사고 취약 상황 및 인적요인 분석」(2015) · 파이낸셜뉴스 2025.2.26", url: "https://www.fnnews.com/news/202502260721049865" },
+        { text: "인지 반응시간은 51~55세 무렵부터 변하기 시작해 55세 이후 비교적 빠르게 늘어납니다.",
+          src: "한국안전학회지 「고령 운전자 인지 반응시간에 대한 연구」(2019) · 같은 기사", url: "https://www.fnnews.com/news/202502260721049865" } ] },
+    { id: 2, why: "앞차가 급정거할 때는 반응이 조금만 늦어도 멈추는 거리가 크게 늘어납니다.",
+      facts: [
+        { text: "실제 도로 실험에서 앞차가 급정거할 때 브레이크를 밟기까지 65세 이상은 평균 3.56초, 비고령자는 3.09초로 0.47초 느렸습니다. 시속 50km에서 1초 늦으면 약 14m를 더 가서 멈춥니다.",
+          src: "한국소비자원 도로주행 실험(2025.4, 고령자 17명·비고령자 17명) · SBS Biz", url: "https://biz.sbs.co.kr/amp/article/20000227927" } ] },
+    { id: 3, why: "주차된 차 뒤처럼 가려진 곳에서 갑자기 나오는 보행자에 대한 반응 차이가 가장 컸습니다. 상황 ③의 트럭 뒤 보행자는 이 결과를 바탕으로 만들었습니다.",
+      facts: [
+        { text: "불법 주차된 차 옆에서 어린이가 갑자기 길을 건널 때 반응시간이 65세 이상은 2.28초, 비고령자는 1.20초로 1.08초 차이가 났습니다.",
+          src: "한국소비자원 도로주행 실험(2025.4) · SBS Biz", url: "https://biz.sbs.co.kr/amp/article/20000227927" } ] },
+    { id: 4, why: "페달 오조작은 고령운전자 사고의 대표 원인으로 꼽히고, 주로 주차장에서 후진·출차할 때 일어납니다.",
+      facts: [
+        { text: "2019년~2024년 6월 페달 오조작 사고 11,042건 가운데 65세 이상 운전자가 낸 사고가 25.7%였고, 주차·후진·출차 중 사고가 48.0%였습니다.",
+          src: "삼성화재 교통안전문화연구소(2024.10) · SBS Biz", url: "https://biz.sbs.co.kr/amp/article/20000196495" } ] },
+    { id: 5, why: "나이가 들면 눈부심에서 회복하는 시간이 길어지고 높은 소리를 잘 못 듣게 되어, 밤길 상향등과 사이렌에 늦게 대응할 수 있습니다.",
+      facts: [
+        { text: "맞은편 차 전조등에 노출된 뒤 시력이 회복되는 시간은 나이가 많은 참가자가 대체로 더 길었습니다.",
+          src: "Skinner & Bullough, SAE International (2009)", url: "https://scholars.mssm.edu/en/publications/visual-recovery-and-discomfort-following-exposure-to-oncoming-hea-3/" },
+        { text: "국민건강영양조사(19세 이상 16,799명) 분석에서 65세 전후부터 6,000Hz 이상 높은 소리의 청력이 급격히 나빠졌습니다. 사이렌·경적처럼 높은 경고음을 놓치기 쉬운 이유입니다.",
+          src: "서울성모병원 연구팀 분석 · 아이뉴스24 2021.1.16", url: "https://www.inews24.com/view/1335462" } ] }
+  ],
+  policy: { text: "경찰청과 도로교통공단도 2026년 2월부터 75세 이상 운전자를 대상으로 VR·실제 차량 운전능력 진단을 시범 운영하며 조건부 면허 도입을 위한 자료를 모으고 있습니다.",
+    src: "머니투데이 2026.3.4", url: "https://www.mt.co.kr/society/2026/03/04/2026030412580443933" }
+};
+const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function renderEvidence() {
+  const allDone = SCENARIOS.every(s => results[s.id]);
+  const box = $("evidence");
+  box.hidden = !allDone;
+  if (!allDone) return;
+  const link = f => `<div class="src">근거: <a href="${f.url}" target="_blank" rel="noopener">${esc(f.src)}</a></div>`;
+  box.innerHTML = `
+    <p class="note">아래는 원본에 포함된 참고 자료입니다. 이번 수정에서 수치와 정책의 최신성은 검증하지 않았으며 현재 제도 안내나 개인 판정의 근거로 사용하지 않습니다.</p><h3>이 검사가 고령운전자를 대상으로 한 이유</h3>
+    <p>${esc(EVIDENCE.overall.text)}</p>${link(EVIDENCE.overall)}
+    ${EVIDENCE.items.map(it => {
+      const s = SCENARIOS.find(x => x.id === it.id);
+      return `<div class="ev"><h4>${s.name}</h4><p class="why">${esc(it.why)}</p>
+        ${it.facts.map(f => `<p>${esc(f.text)}</p>${link(f)}`).join("")}</div>`;
+    }).join("")}
+    <div class="ev"><h4>정부 정책과의 관계</h4><p>${esc(EVIDENCE.policy.text)}</p>${link(EVIDENCE.policy)}</div>
+    <p class="note">위 자료는 각 상황을 고른 이유를 보여 줍니다. 이 프로그램의 점수 기준 자체는 시연용으로 정한 값이며, 실제로 쓰려면 고령자·비고령자 비교 검증이 필요합니다.</p>`;
+}
+
+/* ---------- 종료 → 다음 상황 또는 결과 ---------- */
+function finish() {
+  if (sim.done) return;
+  sim.done = true; cancelAnimationFrame(raf); setKey("up", false); setKey("down", false);
+  $("stage").classList.remove("warn"); SND.silence();
+  if (current.practice) {
+    current.practice = false;
+    openIntro("연습을 마쳤습니다. 준비되면 검사를 시작하세요.");
+    return;
+  }
+  const sc = SIM[current.id].score(sim.m);
+  const m=sim.m;
+  const experienced = {1:m.gap !== null && m.pedAppear !== null, 2:m.brakeStart !== null,
+    3:m.pedAppear !== null, 4:m.appearA !== null && m.surgeT !== null, 5:m.glareStart !== null && m.ambT !== null};
+  sc.incomplete = !experienced[current.id] && !m.crashCar && !m.crashPed && !m.crashWall && !m.unsafeEnd && !m.unsafePass;
+  if(sc.incomplete) sc.rows.push(["평가 상태","필수 상황 미발생·미도달: 측정 미완료, 교육 후 다시 진행","참고"]);
+  sc.rows.unshift(["날씨", sim.weather.name, "-"]);
+  const r = results[current.id] || (results[current.id] = {});
+  if (current.retest) {
+    r.retest = sc;
+    (r.history || (r.history = [])).push(sc);
+    r.education = null;
+    delete r.lesson;
+  } else if (!r.first) { r.first = sc; }
+  // 처음 검사 중이면 다음 상황으로 이어서 진행
+  if (!current.retest) {
+    const done = SCENARIOS.find(s => s.id === current.id);
+    const next = SCENARIOS.find(s => s.ready && s.id > current.id);
+    if (next) {
+      current = { id: next.id, retest: false, practice: false };
+      openIntro(`${done.name} 검사를 마쳤습니다. 다음 상황입니다. 처음이라면 연습 주행으로 감을 익혀 보세요.`);
+      return;
+    }
+  }
+  renderResult();
+}
+
+function latestOf(id) { const r = results[id]; return r.retest || r.first; }
+function renderResult() {
+  const done = SCENARIOS.filter(s => results[s.id]);
+  const measured=done.filter(s=>!latestOf(s.id).incomplete);
+  const avg = measured.length ? Math.round(measured.reduce((a,s)=>a+latestOf(s.id).total,0)/measured.length) : 0;
+  const g = measured.length ? gradeOf(avg) : {key:"mid",label:"미완료",text:"필수 상황을 경험한 뒤 다시 평가하세요"};
+  $("gradeBox").innerHTML = `
+    <div class="badge g-${g.key}" aria-label="등급 ${g.label}">${g.label}</div>
+    <div><div class="score">${measured.length ? avg+"점" : "측정 미완료"}</div><div class="g-${g.key}" style="font-weight:900">${g.text}</div>
+    <div class="muted" style="font-size:18px">측정 완료 상황 ${measured.length}개의 평균 (미완료 ${done.length-measured.length}개 제외) · 양호 ${CONFIG.grade.high}~100점, 주의 ${CONFIG.grade.mid}~${CONFIG.grade.high - 1}점, 위험 0~${CONFIG.grade.mid - 1}점</div></div>`;
+  $("gradeBox").innerHTML += '<p class="note">평균과 별개로 각 상황을 분류합니다. 위험 상황이 하나라도 있으면 해당 상황의 집중교육을 확인하세요. 양호 점수도 실제 운전 적격성을 보장하지 않습니다.</p>';
+  let html = "";
+  done.forEach(s => {
+    const r = results[s.id], cur = latestOf(s.id);
+    const scoreTxt = r.retest ? `처음 ${r.first.total}점 → 최근 재평가 ${r.retest.total}점 (${r.retest.total-r.first.total >= 0 ? "+" : ""}${r.retest.total-r.first.total}점) · 재평가 ${r.history.length}회` : `${r.first.total}점`;
+    html += `<tr><th colspan="3" style="color:var(--ink);font-size:21px">${s.name} · ${scoreTxt} · ${cur.incomplete ? "측정 미완료 · 점수는 참고용" : gradeOf(cur.total).label}</th></tr>
+      <tr><th>항목</th><th>측정값</th><th>점수</th></tr>
+      ${cur.rows.map(rw => `<tr><td>${rw[0]}</td><td class="num">${rw[1]}</td><td class="num">${rw[2]}</td></tr>`).join("")}
+      <tr><td colspan="3"><div class="fb">${cur.plus.map(t => `<div class="plus">${t}</div>`).join("")}${cur.minus.map(t => `<div class="minus">${t}</div>`).join("")}</div></td></tr>`;
+  });
+  SCENARIOS.filter(s => !s.ready).forEach(s => { html += `<tr><td colspan="3" class="muted">${s.name} · 다음 단계에서 추가</td></tr>`; });
+  $("resTable").innerHTML = html;
+  renderSupport(done);
+  const tips = CHECKS.filter(c => selfCheck[c.id]);
+  $("health").hidden = tips.length === 0;
+  $("health").innerHTML = `<h3>자가 점검에 따른 건강 안내</h3><ul class="support">${tips.map(c => `<li>${c.a}</li>`).join("")}</ul>`;
+  renderEvidence();
+  show("result");
+  speak(`검사 결과 ${avg}점, ${g.label} 등급입니다. ${g.text}.`);
+}
+
+/* ---------- 점수대별 교육 · 실제 감점 원인 · 이수 확인 ---------- */
+const EDU_LEVEL = {
+ high: { name: "유지·예방교육", steps: ["잘 수행한 안전 행동을 말로 설명하고 같은 행동을 반복합니다.", "날씨·시야가 달라져도 안전 여유를 유지하는 방법을 확인합니다."] },
+ mid: { name: "취약 행동 보완교육", steps: ["아래 감점 항목을 읽고 놓친 행동과 바꿀 행동을 연결합니다.", "취약 행동을 중심으로 정지·관찰·판단·조작 순서를 반복 연습합니다."] },
+ low: { name: "기본 수칙 집중교육", steps: ["가속과 제동 조작부터 다시 확인하고 연습 주행으로 익힙니다.", "각 위험 지점에서 먼저 감속하고 충분히 관찰한 뒤 조작하는 순서를 단계별로 연습합니다.", "점수보다 충돌 예방과 안전한 정지에 우선순위를 둡니다."] }
+};
+const QUIZ = {
+ 1: { q: "맞은편 차와의 간격이 애매하면 어떻게 할까요?", a: ["직진 차량을 보내고 충분한 간격을 기다린다", "속도를 높여 먼저 진입한다"], correct: 0 },
+ 2: { q: "앞차가 급정거할 때를 대비하는 행동은?", a: ["앞차 가까이 따라간다", "안전거리를 확보하고 브레이크등을 살핀다"], correct: 1 },
+ 3: { q: "가려진 횡단보도에 접근할 때는?", a: ["미리 감속하고 보행자를 확인한다", "보행자가 보일 때까지 속도를 유지한다"], correct: 0 },
+ 4: { q: "주차장에서 예상치 못하게 차가 빨라지면?", a: ["가속 페달을 더 누른다", "가속 페달에서 발을 떼고 브레이크로 정지한다"], correct: 1 },
+ 5: { q: "밤길에서 눈부심으로 시야가 나빠지면?", a: ["속도를 줄이고 안전한 시야와 주변 상황을 확인한다", "상향등을 바라보며 속도를 유지한다"], correct: 0 }
+};
+const LESSONS = {
+ 1: {title:"안전한 좌회전 시점 판단", sequence:["교차로 앞에서 대기", "맞은편 차가 지나간 뒤 진입 판단", "회전 후 횡단보도 확인·양보"], scenes:[
+  ["맞은편 직진 차량이 가까이 다가옵니다. 진입 간격이 애매합니다.","기다리기","바로 진입하기","직진 차량을 먼저 보내고 충분한 여유를 확인하세요."],
+  ["맞은편 차량이 지나갔습니다. 좌회전을 시작하기 전입니다.","신호·진입 공간·보행자를 다시 확인하기","앞차만 따라 진입하기","맞은편 차가 없더라도 신호와 회전할 길을 함께 확인해야 합니다."],
+  ["회전할 길의 횡단보도를 보행자가 건너고 있습니다.","횡단보도 앞에서 정지·양보하기","보행자 앞을 빠르게 통과하기","보행자가 모두 건널 때까지 기다립니다."]] },
+ 2: {title:"안전거리와 급정거 대응", sequence:["앞차와 여유 있는 간격 확보", "브레이크등 관찰", "가속 해제 후 제동"], scenes:[
+  ["앞차에 가까이 붙어 달리고 있습니다.","속도를 조절해 간격 늘리기","현재 간격 유지하기","거리가 짧으면 대응할 여유도 줄어듭니다."],
+  ["앞차 브레이크등이 켜지고 차량이 빠르게 느려집니다.","가속을 멈추고 브레이크 누르기","가속을 계속하기","위험 신호를 확인하면 가속을 멈추고 제동합니다."],
+  ["비가 내려 노면이 젖고 시야가 나빠졌습니다.","감속하고 앞차와 여유 더 확보하기","맑을 때와 같은 간격 유지하기","날씨가 나빠지면 더 큰 안전 여유를 확보합니다."]] },
+ 3: {title:"가려진 보행자 예상과 양보", sequence:["가림 구역 찾기", "접근 전 감속", "보행자 발견 시 정지·양보"], scenes:[
+  ["횡단보도 옆 트럭이 보도와 차도 일부를 가리고 있습니다.","트럭 뒤를 잠재 위험 구역으로 살피기","보이는 차로만 확인하기","가려진 곳에 보행자가 있을 수 있습니다."],
+  ["아직 보행자는 보이지 않지만 횡단보도가 가까워집니다.","미리 가속을 멈추고 감속하기","보행자가 나올 때까지 속도 유지하기","보행자가 보인 뒤에만 반응하면 정지 여유가 부족할 수 있습니다."],
+  ["트럭 뒤에서 보행자가 나와 횡단보도를 건넙니다.","횡단보도 앞에서 브레이크로 정지하기","경적을 울리며 통과하기","보행자를 발견하면 안전하게 정지하고 양보합니다."]] },
+ 4: {title:"후진 전 확인과 페달 조작", sequence:["정차 상태에서 페달 위치 확인", "후방과 사각지대 확인 후 저속 후진", "위험 발견 시 가속 해제·제동"], scenes:[
+  ["주차장에서 출발하기 전, 차량은 정차 상태입니다.","브레이크 위치와 발의 위치 확인하기","페달을 보지 않고 가속부터 하기","움직이기 전에 페달 위치를 확인합니다."],
+  ["후진하려는 뒤쪽에 주차 차량과 가려진 공간이 있습니다.","거울·후방 화면·주변을 확인하고 천천히 움직이기","후방 화면 하나만 보고 빠르게 후진하기","후방 화면만으로 모든 사각지대를 확인할 수 없습니다."],
+  ["후진 중 보행자가 보이거나 예상치 못하게 속도가 올라갑니다.","가속 페달에서 발을 떼고 브레이크로 정지하기","가속 페달을 더 누르기","이 연습은 화면 속 선택 연습입니다. 실제 조작은 기존 연습 주행에서 익힙니다."]] },
+ 5: {title:"시야 저하와 긴급차량 확인", sequence:["눈부심 시 감속", "시야가 회복되지 않으면 안전한 정지 판단", "거울·주변 움직임으로 긴급차량 확인"], scenes:[
+  ["맞은편 불빛 때문에 전방이 잘 보이지 않습니다.","불빛을 응시하지 않고 감속하기","불빛을 보며 속도 유지하기","시야가 나빠지면 먼저 속도를 줄여 대응 여유를 확보합니다."],
+  ["감속한 뒤에도 안전하게 진행할 시야가 확보되지 않습니다.","주변을 확인하고 안전하게 정지할 위치 판단하기","보이지 않아도 계속 진행하기","급한 조작을 피하고 주변 교통을 살피며 안전을 확보합니다."],
+  ["사이렌은 희미하지만 거울에 경광등이 보이고 주변 차들이 양보합니다.","긴급차량 위치와 주변을 확인해 안전하게 양보하기","사이렌이 잘 안 들리므로 무시하기","소리만 의존하지 않고 거울과 주변 움직임도 함께 살핍니다."]] }
+};
+function lessonSteps(id) {
+ const lesson=LESSONS[id], key=gradeOf(latestOf(id).total).key;
+ // 기본 → 보완 → 응용으로 학습 깊이를 구분합니다.
+ return key==="high" ? [lesson.scenes[2], ["날씨나 시야가 이전 주행보다 나빠졌습니다.","속도와 안전 여유를 다시 조절하기","이전 점수가 높으니 같은 방식 유지하기","양호 점수여도 조건 변화에 대비해야 합니다."]] : lesson.scenes;
+}
+function renderLesson(id) {
+ const r=results[id], progress=r.lesson || (r.lesson={step:0}), steps=lessonSteps(id), box=$("lesson-"+id);
+ if(progress.step>=steps.length) {box.innerHTML='<p role="status">상황 연습 완료 · 아래 감점 항목 연습과 이해도 확인을 마치세요.</p>';return;}
+ const step=steps[progress.step], swap=progress.step%2===1;
+ box.innerHTML=`<p><strong>장면 ${progress.step+1} / ${steps.length}</strong></p><p style="padding:20px;border:2px solid #74869a;border-radius:12px">${esc(step[0])}</p><div class="btns">${[swap?2:1,swap?1:2].map(n=>`<button id="choice-${id}-${n}">${esc(step[n])}</button>`).join("")}</div><p id="lesson-feedback-${id}" role="status"></p><button id="lesson-next-${id}" disabled>다음 장면</button>`;
+ $("choice-"+id+"-1").onclick=()=>{$("lesson-feedback-"+id).textContent="올바른 선택입니다. "+step[3];$("lesson-next-"+id).disabled=false;};
+ $("choice-"+id+"-2").onclick=()=>{$("lesson-feedback-"+id).textContent="다시 생각해 보세요. "+step[3];$("lesson-next-"+id).disabled=true;};
+ $("lesson-next-"+id).onclick=()=>{if($("lesson-next-"+id).disabled)return;progress.step++;renderLesson(id);};
+}
+
+function educationFor(id) {
+ const sc = latestOf(id), level = EDU_LEVEL[gradeOf(sc.total).key];
+ // 점수가 깎인 각 항목을 모두 사용. 미발생 상황은 실제 값 그대로 표시.
+ const deficits = sc.rows.filter(r => {
+   const m = String(r[2]).match(/^(\d+)\s*\/\s*(\d+)/);
+   return m ? +m[1] < +m[2] : /^[−-]\d/.test(String(r[2]));
+ });
+ const actions = deficits.map(r => {
+   const label = r[0];
+   let tip = /충돌/.test(label) ? "충돌 전 위험 단서를 살피고 먼저 감속·정지하는 연습을 합니다." :
+    /간격|거리|맞은편/.test(label) ? "앞차·맞은편 차와 충분한 여유를 확보하고 애매하면 기다립니다." :
+    /속도/.test(label) ? "위험 지점 전에 미리 가속 페달에서 발을 떼고 속도를 낮춥니다." :
+    /오조작/.test(label) ? "정차 상태에서 페달 위치를 확인하고 브레이크로 옮기는 조작을 익힙니다." :
+    /양보/.test(label) ? "횡단보도 앞에서 멈추고 보행자가 모두 건널 때까지 기다립니다." :
+    "위험 신호를 관찰하고 가속 페달에서 발을 떼어 브레이크로 옮기는 순서를 연습합니다.";
+   return `${label}: 측정 ${r[1]}, 점수 ${r[2]}. ${tip}`;
+ });
+ return { level, actions };
+}
+function renderEdu(focusId) {
+ const done = SCENARIOS.filter(s => results[s.id]).sort((a,b) => latestOf(a.id).total-latestOf(b.id).total);
+ $("eduWrap").innerHTML = done.map(s => {
+  const {level, actions} = educationFor(s.id), sc=latestOf(s.id), q=QUIZ[s.id];
+  const complete = !!results[s.id].education?.complete;
+  const drills = actions.length ? actions : [s.edu[0]];
+  return `<div class="panel" id="education-panel-${s.id}"><h3>${s.name} · ${sc.total}점 · ${sc.incomplete ? "측정 미완료" : gradeOf(sc.total).label} · ${level.name}</h3>
+   <p>양호 80~100점 / 주의 50~79점 / 위험 0~49점 · 이번 교육은 최근 평가 기준입니다.</p>
+   <h4>상황별 안전 행동</h4><ul class="support">${s.edu.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>
+   <h4>${level.name} 학습 순서</h4><ol>${level.steps.map(t=>`<li>${t}</li>`).join("")}</ol>
+   <h4>올바른 대응 순서 · ${LESSONS[s.id].title}</h4><ol>${LESSONS[s.id].sequence.map(t=>`<li>${esc(t)}</li>`).join("")}</ol><p>먼저 위 순서를 따라 상황을 떠올린 뒤, 아래 장면에서 행동을 선택하세요. 선택 연습은 실제 운전 조작 능력을 측정하지 않습니다.</p>
+   <h4>내 감점 항목과 보완 행동</h4><ul>${actions.length ? actions.map(t=>`<li>${esc(t)}</li>`).join("") : "<li>감점 항목이 없습니다. 안전 행동을 유지하고 조건 변화에 대비하세요.</li>"}</ul>
+   <p>평가 피드백: ${sc.minus.length ? sc.minus.map(esc).join(" / ") : "감점 피드백 없음"}</p>
+   <fieldset ${complete ? "disabled" : ""}><legend>교육 이수 확인</legend>
+    <label><input type="checkbox" id="read-${s.id}"> 교육 내용과 내 보완 행동을 확인했습니다.</label>
+    <h4>상황 판단 연습</h4><div id="lesson-${s.id}"></div><h4>내 취약 행동 미니 연습</h4><p>각 상황에서 실행할 안전 행동을 선택하세요. 실제 페달 조작은 재평가 전 연습 주행에서도 익힐 수 있습니다.</p>
+    ${drills.map((t,i)=>`<div style="margin:16px 0"><p>${esc(t)}</p><label for="drill-${s.id}-${i}">이 상황에서 어떻게 행동할까요?</label><select id="drill-${s.id}-${i}" style="display:block;width:100%;font:inherit;padding:12px"><option value="">행동 선택</option>${i%2 ? '<option value="wrong">같은 속도와 조작을 유지한다</option>' : ''}<option value="safe">${esc(t.includes('. ') ? t.split('. ').slice(1).join('. ') : t)}</option>${i%2 ? '' : '<option value="wrong">같은 속도와 조작을 유지한다</option>'}</select><p id="drill-feedback-${s.id}-${i}" role="status"></p></div>`).join("")}
+    <p>${q.q}</p>${q.a.map((t,i)=>`<label style="display:block"><input type="radio" name="quiz-${s.id}" value="${i}"> ${t}</label>`).join("")}
+    <button id="complete-${s.id}">이해도 확인 및 교육 완료</button></fieldset>
+   <p id="status-${s.id}" role="status">${complete ? "교육 이수 확인 완료 · 재평가 가능" : "내용 확인 → 상황 판단 연습 → 취약 행동 미니 연습 → 이해도 확인 순서로 교육을 완료하세요."}</p>
+   <p class="muted">재평가 시 ${s.retest} 무작위 조건은 이전과 같을 수도 있습니다. 점수 차이는 교육 효과만을 뜻하지 않습니다.</p>
+   <button class="primary" id="retest-${s.id}" ${complete ? "" : "disabled"}>이 상황 재평가</button>
+   <p class="note">이수는 이 시연 안의 확인 기록이며 법정 교육 이수나 공식 수료증이 아닙니다. 기록은 새로고침 시 초기화됩니다.</p></div>`;
+ }).join("");
+ done.forEach(s=> {
+  renderLesson(s.id);
+  const actions=educationFor(s.id).actions;
+  const drillCount=Math.max(1,actions.length);
+  for(let i=0;i<drillCount;i++) $("drill-"+s.id+"-"+i).onchange=()=> {
+   const ok=$("drill-"+s.id+"-"+i).value==="safe";
+   $("drill-feedback-"+s.id+"-"+i).textContent=ok ? "좋습니다. 이 행동을 다음 주행에 적용하세요." : "위험을 그대로 유지하지 않도록 위 보완 행동을 다시 확인하세요.";
+  };
+  $("complete-"+s.id).onclick=()=> {
+   const answer=document.querySelector(`input[name="quiz-${s.id}"]:checked`);
+   if ((results[s.id].lesson?.step || 0)<lessonSteps(s.id).length || !$("read-"+s.id).checked || !answer || +answer.value!==QUIZ[s.id].correct || Array.from({length:drillCount},(_,i)=>$("drill-"+s.id+"-"+i).value).some(v=>v!=="safe")) {
+    $("status-"+s.id).textContent="상황 판단 연습을 끝까지 완료하고, 교육 확인에 체크한 뒤 모든 미니 연습과 이해도 문항의 올바른 답을 선택하세요. 내용을 다시 읽고 시도할 수 있습니다."; return;
+   }
+   results[s.id].education={complete:true, completedAt:new Date().toISOString()}; renderEdu();
+  };
+  $("retest-"+s.id).onclick=()=> {
+   if (!results[s.id].education?.complete) return;
+   current={id:s.id,retest:true,practice:false}; openIntro();
+  };
+ });
+ show("edu");
+ if(focusId) $("education-panel-"+focusId).scrollIntoView({behavior:"smooth",block:"start"});
+}
+function renderSupport(done) {
+ const complete=SCENARIOS.every(s=>results[s.id]?.retest && !results[s.id].retest.incomplete);
+ const cards=done.map(s=> {
+  const r=results[s.id];
+  if (!r.retest || r.retest.incomplete) {
+   const sc=latestOf(s.id), ed=educationFor(s.id);
+   return `<li style="margin-bottom:24px"><strong>${s.name} · ${sc.total}점 · ${sc.incomplete ? "측정 미완료" : gradeOf(sc.total).label}</strong><p>${ed.actions.length ? ed.actions.map(esc).join("<br>") : "감점 항목 없음 · 조건 변화에 대비하는 예방교육을 진행하세요."}</p><p>교육: ${LESSONS[s.id].title} → 상황 판단 연습 → 감점별 연습 → 이해도 확인</p><button id="start-edu-${s.id}" class="primary">${r.education?.complete ? "교육 확인 및 재평가" : "맞춤형 교육 시작"}</button><p>교육 이수 확인 후 이 상황을 재평가할 수 있습니다.</p></li>`;
+  }
+  const g=gradeOf(r.retest.total);
+  const text=g.key==="high" ? "안전운전 습관 유지: 예방교육과 정기적인 자가 점검을 이어가세요." :
+   g.key==="mid" ? "추가 교육 및 전문 검사 안내: 남은 감점 항목을 보완하고 필요하면 운전면허시험장에 적성검사 상담, 의료기관에 시력·청력·인지기능 등 검사 상담을 요청하세요." :
+   "집중 보완 및 안전한 이동 계획: 추가 교육과 전문 검사 상담을 안내합니다. 본인이 운전 중단을 고려한다면 자발적 면허반납 절차와 이동권 지원을 함께 확인하세요. 반납은 본인의 선택입니다.";
+  return `<li><strong>${s.name} · 재평가 ${r.retest.total}점 · ${g.label}</strong>: ${text}</li>`;
+ }).join("");
+ $("followUp").innerHTML=`<h3>교육 → 재평가 → 맞춤형 안내</h3><details><summary>현실 안전수칙과 시연용 수치 기준</summary><p>주변을 확인하며 천천히 후진하고 위험 시 정지하는 원칙을 참고했습니다. <a href="https://www.nhtsa.gov/road-safety/child-safety" target="_blank" rel="noopener">NHTSA 후진 안전 안내</a> · <a href="https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=281875" target="_blank" rel="noopener">도로교통법</a></p><p>후진 5/8km/h, 전진 10/15km/h, 반응시간·거리·등급 점수와 49점 상한은 학습용 임의 설정입니다. 법정 제한속도나 실제 운전 적격성 기준이 아닙니다. 속도 표시는 화면 거리 환산에 따른 근삿값이며 차량 성능을 재현하지 않습니다. 키보드·화면·날씨 조건이 결과에 영향을 줍니다.</p></details>
+  <p>${complete ? "5개 상황 재평가 완료" : "재평가 진행 중: 미완료 상황이 남아 있어 전체 재평가 결과는 확정하지 않습니다."}</p><ul class="support">${cards}</ul>
+  <h4>지역 제도와 이동권 확인</h4><p>면허 자진반납에 따른 교통비·교통카드 지원은 거주지 지자체의 현재 공고를 확인하세요. 지원 여부, 대상 연령, 거주 조건, 신청 절차와 예산은 지역·시기별로 다릅니다. 반납 전에 주민센터 또는 시·군·구 교통 담당 부서에 문의하세요.</p>
+  <p>대체 이동은 대중교통, 지역 수요응답형 교통, 택시 및 교통약자 이동지원센터의 이용 가능 여부를 확인하고 계획하세요. 모든 지역에서 제공되거나 모든 신청자가 지원 대상인 것은 아닙니다.</p>
+  <p><a href="https://www.safedriving.or.kr/oldTraSafeEdu/selectOldTraSafeEduGuide.do?menuCode=MN-PO-1322" target="_blank" rel="noopener">한국도로교통공단 고령운전자 교육 안내</a> · <a href="https://www.gov.kr/" target="_blank" rel="noopener">정부24에서 거주지 지원 검색</a></p>
+  <p class="note">80/50 기준은 시연용 임의 기준입니다. 실제 운전 적격성 판정, 면허 처분 또는 지원 자격 결정이 아닙니다. 이 프로그램에서 공식 증명서 발급이나 지원금 지급을 보장하지 않습니다.</p>`;
+ done.filter(s=>!results[s.id].retest || results[s.id].retest.incomplete).forEach(s=>{$("start-edu-"+s.id).onclick=()=>renderEdu(s.id);});
+ done.filter(s=>!results[s.id].retest || results[s.id].retest.incomplete).forEach(s=> {
+  $("start-edu-"+s.id).onclick=()=>{renderEdu(s.id);};
+ });
+}
+
+/* ---------- 버튼 연결 ---------- */
+$("scenarioList").innerHTML = SCENARIOS.map(s =>
+  `<li><span>${s.name}</span><span class="tag ${s.ready ? "ok" : "wait"}">${s.ready ? "체험 가능" : "준비 중"}</span></li>`).join("");
+function openIntro(msg) {
+  const s = SCENARIOS.find(x => x.id === current.id);
+  $("introTitle").textContent = s.name + (current.retest ? " · 재평가" : "");
+  $("introDesc").textContent = s.desc;
+  $("introTask").textContent = s.task;
+  $("introMsg").textContent = msg || (current.retest ? "재평가 시 " + s.retest : "처음이라면 연습 주행으로 조작을 익혀 보세요. 연습은 점수에 들어가지 않습니다.");
+  show("intro");
+  speak((msg ? msg + " " : "") + s.desc + " " + s.task);
+}
+$("btnStart").onclick = () => { SND.ensure(); beep(660, 0.08); show("guide"); speak("위쪽 화살표는 가속 페달, 아래쪽 화살표는 브레이크 페달입니다. 핸들은 자동으로 돌아갑니다."); };
+$("btnGuideNext").onclick = () => { renderCheck(); show("check"); speak("운전 전 건강 자가 점검입니다. 해당하는 것에 예를 눌러 주세요. 점수에는 들어가지 않습니다."); };
+$("btnCheckNext").onclick = () => { for (const k in results) delete results[k]; current = { id: 1, retest: false, practice: false }; openIntro(); };
+$("btnPractice").onclick = () => { current.practice = true; startDrive(); };
+$("btnGo").onclick = () => { current.practice = false; startDrive(); };
+$("btnEdu").onclick = () => renderEdu();
+$("btnBackRes").onclick = () => renderResult();
+$("btnHome").onclick = () => show("home");
+</script>
+</body>
+</html>

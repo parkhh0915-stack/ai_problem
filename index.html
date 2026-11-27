@@ -140,7 +140,7 @@ td.num{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
 @media (max-width:520px){body{font-size:19px}h1{font-size:30px}h2{font-size:25px}button{font-size:20px}.instr{font-size:21px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<style>.badge{min-width:96px;white-space:nowrap;font-size:30px} select:focus{outline:3px solid #2563eb} fieldset{min-width:0}</style></head>
+<style>.badge{min-width:96px;white-space:nowrap;font-size:30px} select:focus{outline:3px solid #2563eb} fieldset{min-width:0}</style><style>#replayCanvas{width:100%;max-width:800px;background:#14213d;border-radius:8px} #replaySeek{width:100%;min-height:44px} #replaySpeed{font:inherit;min-height:48px;padding:6px;max-width:100%;background:var(--surface);color:var(--ink)} #learningDetails{display:grid;gap:20px}.ptag{font-size:18px;border:3px solid white;background:#14213d} input:focus-visible,select:focus-visible{outline:3px solid var(--accent)} .replayMarkers{display:flex;gap:10px;flex-wrap:wrap}.brakeDiagram{width:100%;height:170px}</style></head>
 <body>
 <div class="wrap">
   <header class="bar">
@@ -156,7 +156,7 @@ td.num{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
   <!-- 1. 시작 화면 -->
   <section id="home">
     <h1>운전 건강검진으로<br>내 운전 습관을 확인해 보세요</h1>
-    <p class="muted">위험한 상황 4가지를 화면에서 체험하고, 점수에 따라 상·중·하 등급과 맞춤 교육을 안내받습니다.</p>
+    <p class="muted">위험한 상황 5가지를 화면에서 체험하고, 점수에 따라 상·중·하 등급과 맞춤 교육을 안내받습니다.</p>
     <div class="panel">
       <h3>검사 상황</h3>
       <ul class="list" id="scenarioList"></ul>
@@ -181,7 +181,7 @@ td.num{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
     <h2>운전 전 건강 자가 점검</h2>
     <p class="muted">해당하는 것에 "예"를 눌러 주세요. 점수에는 들어가지 않고, 결과 화면에서 맞춤 건강 안내에만 쓰입니다.</p>
     <div class="panel"><ul class="list" id="checkList"></ul></div>
-    <div class="btns"><button class="primary" id="btnCheckNext">다음</button></div>
+    <div class="panel"><h3>사전 자기평가</h3><label for="expectedScore">화면 속 본 검사에서 예상하는 평균 점수 (0~100점)</label><input id="expectedScore" type="number" min="0" max="100" step="1" placeholder="예: 70" style="font:inherit;padding:12px;width:100%"><p class="note">선택 입력입니다. 점수에는 반영하지 않으며 실제 운전 능력 판단에 사용하지 않습니다.</p><p id="expectedError" role="alert"></p></div><div class="btns"><button class="primary" id="btnCheckNext">다음</button></div>
   </section>
 
   <!-- 3. 상황 안내 -->
@@ -193,8 +193,8 @@ td.num{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
     </div>
     <p class="note" id="introMsg"></p>
     <div class="btns">
-      <button id="btnPractice">연습 주행</button>
-      <button class="primary" id="btnGo">검사 시작</button>
+      <button id="btnPractice">조작 연습하기 · 점수 없음</button>
+      <button class="primary" id="btnGo">본 검사 시작 · 점수 기록</button>
     </div>
   </section>
 
@@ -272,7 +272,7 @@ td.num{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
       <div class="notice" id="notice" hidden></div>
       <div class="alert" id="alert" hidden></div>
       <div class="count" id="count" hidden><div id="countNum"></div><div id="countSub" class="countsub"></div></div>
-      <div class="ptag" id="practiceTag" hidden>연습 주행</div>
+      <div class="ptag" id="practiceTag">조작 연습 · 점수 기록 안 함</div>
     </div>
     <div class="pedals">
       <button class="pedal brake" id="pBrake">브레이크 ↓</button>
@@ -287,6 +287,7 @@ td.num{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
     <div class="panel">
       <h3>상황별 결과</h3>
       <div class="tablewrap"><table id="resTable"></table></div>
+      <div id="learningDetails"></div>
     </div>
     <div class="panel" id="followUp"></div>
     <div class="panel" id="health" hidden></div>
@@ -431,6 +432,7 @@ const $ = id => document.getElementById(id);
 const SCREENS = ["home", "guide", "check", "intro", "drive", "result", "edu"];
 const STEP_NAMES = { home: "시작", guide: "조작 방법", check: "자가 점검", intro: "상황 안내", drive: "주행 중", result: "결과", edu: "교육" };
 function show(name) {
+  stopReplay();
   SCREENS.forEach(s => $(s).hidden = s !== name);
   $("stepLabel").textContent = STEP_NAMES[name];
   window.scrollTo(0, 0);
@@ -503,6 +505,7 @@ function renderCheck() {
 }
 
 /* ---------- 결과 저장 (화면에만, 저장소 사용 안 함) ---------- */
+let expectedScore = null;
 const results = {};       // results[id] = { first, retest }
 let current = { id: 1, retest: false, practice: false };
 
@@ -1374,10 +1377,13 @@ function startDrive() {
   sim = { p: mod.params(current.retest), s: 0, v: 0, t: 0, done: false, crash: 0, flash: "", flashT: 0,
           prevUp: false, count: 5, lastFlash: "", weather: pickWeather(), wheel: 0, glare: 0, edge: 0, siren: 0, muffled: false, notice: "" };
   mod.init(sim);
+  sim.trace = [];
   speak(`${current.practice ? "연습 주행입니다. " : ""}${mod.startSpeech || ""} 날씨는 ${sim.weather.name}입니다. ${sim.weather.note}`);
   setKey("up", false); setKey("down", false);
+  recordFrame(sim, true);
   show("drive");
-  $("practiceTag").hidden = !current.practice;
+  $("practiceTag").hidden = false;
+  $("practiceTag").textContent = current.practice ? "조작 연습 · 점수 기록 안 함" : (current.retest ? "재평가 · 점수 기록 중" : "본 검사 · 점수 기록 중");
   $("cv").hidden = !CONFIG.showMinimap && !!window.THREE;
   $("stage").classList.toggle("no3d", !window.THREE);   // 3D를 못 불러오면 위에서 본 화면을 크게
   $("glare").style.opacity = 0; $("edgeflash").style.opacity = 0;
@@ -1421,6 +1427,7 @@ function update(dt) {
   S.v = Math.max(0, Math.min(maxV, S.v));
   S.s += S.v * dt;
   SIM[current.id].step(S, dt);
+  if (!S.done) recordFrame(S);
   S.prevUp = keys.up;
   if (!S.done && !S.crash && S.t >= S.p.timeLimit) { S.m.timeout = true; finish(); }
   const kmh = Math.round(S.v * CONFIG.kmhPerPx);
@@ -1862,6 +1869,7 @@ function renderEvidence() {
 /* ---------- 종료 → 다음 상황 또는 결과 ---------- */
 function finish() {
   if (sim.done) return;
+  recordFrame(sim, true);
   sim.done = true; cancelAnimationFrame(raf); setKey("up", false); setKey("down", false);
   $("stage").classList.remove("warn"); SND.silence();
   if (current.practice) {
@@ -1870,6 +1878,7 @@ function finish() {
     return;
   }
   const sc = SIM[current.id].score(sim.m);
+  sc.run = {id:current.id, frames:sim.trace, weather:{...sim.weather}, params:{...sim.p}, metrics:{...sim.m}};
   const m=sim.m;
   const experienced = {1:m.gap !== null && m.pedAppear !== null, 2:m.brakeStart !== null,
     3:m.pedAppear !== null, 4:m.appearA !== null && m.surgeT !== null, 5:m.glareStart !== null && m.ambT !== null};
@@ -1918,6 +1927,7 @@ function renderResult() {
   });
   SCENARIOS.filter(s => !s.ready).forEach(s => { html += `<tr><td colspan="3" class="muted">${s.name} · 다음 단계에서 추가</td></tr>`; });
   $("resTable").innerHTML = html;
+  renderLearning(done);
   renderSupport(done);
   const tips = CHECKS.filter(c => selfCheck[c.id]);
   $("health").hidden = tips.length === 0;
@@ -2069,6 +2079,96 @@ function renderSupport(done) {
  });
 }
 
+/* 주행 기록과 학습 비교: 기록은 메모리에만 보관하며 새로고침 시 지워집니다. */
+let replayTimer=0, replayRun=null;
+function stopReplay(){if(replayTimer)cancelAnimationFrame(replayTimer);replayTimer=0;}
+function recordFrame(S,force=false){
+ if(!S.trace)return;
+ const last=S.trace.at(-1);
+ const eventKeys=['pedAppear','brakeStart','appearA','surgeT','glareStart','ambT','crashCar','crashPed','crashWall'];
+ const changed=last && (eventKeys.some(k=>S.m[k]!==last.state.m[k]) || keys.up!==last.up || keys.down!==last.down || (S.v<1)!==(last.state.v<1));
+ if(!force&&!changed&&last&&S.t-last.state.t<0.1)return;
+ // Three.js mesh 객체는 제외하고 시뮬레이션의 수치와 주변 객체만 복사합니다.
+ const state=JSON.parse(JSON.stringify(S,(k,v)=>['mesh','trace'].includes(k)?undefined:v));
+ const frame={state,up:keys.up,down:keys.down};
+ if(last&&last.state.t===S.t)S.trace[S.trace.length-1]=frame;else S.trace.push(frame);
+}
+function runEvents(run){
+ const m=run.metrics;
+ return [['pedAppear','보행자 등장'],['brakeStart','앞차 급제동'],['appearA','후진 보행자 등장'],['surgeT','가속 위험'],['glareStart','눈부심 시작'],['ambT','긴급차량 등장']]
+ .filter(([k])=>Number.isFinite(m[k])).map(([k,label])=>({t:m[k],label})).sort((a,b)=>a.t-b.t);
+}
+function brakeComparison(run){
+ if(![2,3].includes(run.id))return null;
+ const event=runEvents(run)[0];if(!event)return null;
+ const frames=run.frames, start=frames.find(f=>f.state.t>=event.t);if(!start)return null;
+ const after=frames.filter(f=>f.state.t>=event.t);
+ const brake=after.find(f=>f.down), stop=after.find(f=>f.state.v<1);
+ const a=CONFIG.car.brake*run.weather.brake;
+ return {event,start,brake,stop,reference:start.state.s+start.state.v**2/(2*a)};
+}
+function brakingHTML(run){
+ const c=brakeComparison(run);
+ if(!c)return '<p>제동 위치 비교는 직선 주행인 상황 ②·③에서 위험이 발생한 기록을 지원합니다. 다른 상황은 리플레이로 확인하세요.</p>';
+ const origin=c.start.state.s, items=[['위험 발생',origin,'#d48b00'],['즉시 제동 가정',c.reference,'#26723b']];
+ if(c.brake)items.push(['실제 브레이크 입력',c.brake.state.s,'#365fbd']);
+ if(c.stop)items.push(['실제 정지 관측',c.stop.state.s,'#b42318']);
+ const lo=Math.min(...items.map(x=>x[1]))-20, hi=Math.max(...items.map(x=>x[1]))+20;
+ return `<h4>제동 위치 비교 · 진행 방향 →</h4><svg class="brakeDiagram" viewBox="0 0 800 170" role="img" aria-label="위험 발생 위치를 기준으로 실제 입력 및 정지 위치와 즉시 제동 가정 위치 비교"><line x1="30" y1="85" x2="770" y2="85" stroke="currentColor" stroke-width="3"/>${items.map(([label,s,color],i)=>{const x=30+(s-lo)/(hi-lo)*740;return `<circle cx="${x}" cy="85" r="8" fill="${color}"/><line x1="${x}" y1="85" x2="${x}" y2="${i%2?125:45}" stroke="${color}"/><text x="${x}" y="${i%2?145:25}" text-anchor="middle" font-size="17" fill="currentColor">${i+1}</text>`}).join('')}</svg><ul>${items.map(([label,s],i)=>`<li>${i+1}. ${label}: 위험 발생 위치에서 약 ${((s-origin)*PX_TO_M).toFixed(1)}m</li>`).join('')}</ul><p>${c.brake?'':'위험 이후 브레이크 입력이 관측되지 않았습니다. '}${c.stop?'위험 이후 최초로 속도가 1px/s 미만이 된 기록을 정지 관측으로 표시합니다.':'주행 종료 전 정지가 관측되지 않았습니다. 충돌·종료 위치를 정지 위치로 대신 표시하지 않습니다.'}</p><p class="note">녹색 위치는 위험 발생 즉시 같은 속도·노면에서 일정한 최대 제동을 적용한 단순 계산(v²/2a)입니다. 권장 제동 시점이나 충돌 회피 보장이 아닙니다. 움직이는 앞차·보행자의 이후 경로는 계산에 포함하지 않습니다. 기록 간격은 약 0.1초이며 거리 환산은 시연용 근삿값입니다.</p>`;
+}
+function metricComparison(before,after){
+ if(!before||!after)return '';
+ const a=before.metrics,b=after.metrics, fmt=(v,unit)=>Number.isFinite(v)?v.toFixed(2)+unit:'미측정';
+ const metrics=[['위험 후 브레이크',a.rt,b.rt,'초'],['후진 위험 후 브레이크',a.rtA,b.rtA,'초'],['가속 위험 후 브레이크',a.rtB,b.rtB,'초'],['눈부심 후 브레이크',a.rtG,b.rtG,'초'],['긴급차량 후 정지',a.stopAfter,b.stopAfter,'초'],['정지 후 앞차 간격',Number.isFinite(a.finalGap)?a.finalGap*PX_TO_M:null,Number.isFinite(b.finalGap)?b.finalGap*PX_TO_M:null,'m'],['평균 추종 시간 간격',a.hwTime>0?a.hwSum/a.hwTime:null,b.hwTime>0?b.hwSum/b.hwTime:null,'초']].filter(x=>Number.isFinite(x[1])||Number.isFinite(x[2]));
+ const crash=m=>!!(m.crashCar||m.crashPed||m.crashWall);
+ return `<div class="tablewrap"><table><thead><tr><th>주요 지표</th><th>교육 전</th><th>교육 후</th><th>변화 (후−전)</th></tr></thead><tbody><tr><td>충돌 기록</td><td>${crash(a)?'있음':'없음'}</td><td>${crash(b)?'있음':'없음'}</td><td>충돌 없음도 실제 안전성을 보장하지 않음</td></tr>${metrics.map(([label,x,y,unit])=>`<tr><td>${label}</td><td>${fmt(x,unit)}</td><td>${fmt(y,unit)}</td><td>${Number.isFinite(x)&&Number.isFinite(y)?(y-x>=0?'+':'')+(y-x).toFixed(2)+unit:'비교 불가'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function renderLearning(done){
+ const first=done.filter(s=>!results[s.id].first.incomplete), allFirst=first.length===SCENARIOS.filter(s=>s.ready).length;
+ const avg=first.length?Math.round(first.reduce((n,s)=>n+results[s.id].first.total,0)/first.length):null;
+ let html=`<div class="panel"><h3>사전 자기평가와 첫 검사</h3><p>예상 평균: ${expectedScore===null?'미입력':expectedScore+'점'} · 첫 검사 평균: ${allFirst?avg+'점':'전체 측정 완료 후 표시'}</p><p>${expectedScore!==null&&allFirst?`예상 대비 첫 검사 ${avg-expectedScore>=0?'+':''}${avg-expectedScore}점 차이입니다.`:'재평가 점수와 섞지 않고 첫 검사 결과만 비교합니다.'} 이 차이는 화면 조작·무작위 조건의 영향을 받으며 실제 운전 능력의 과대·과소평가를 판정하지 않습니다.</p></div>`;
+ html+=`<div class="panel"><h3>교육 전후 세부 지표</h3><p class="note">첫 검사와 최근 재평가를 비교합니다. 날씨·위험 발생 조건이 달라질 수 있어 교육 효과만을 뜻하지 않습니다. 미완료 기록은 개선 판단에서 제외하세요.</p>`;
+ done.forEach(s=>{
+  const r=results[s.id];html+=`<h4>${s.name}</h4>`;
+  if(!r.retest){html+='<p>교육 이수 후 재평가하면 비교가 표시됩니다.</p>';return;}
+  const labels=[...new Set([...r.first.rows,...r.retest.rows].map(x=>x[0]))];
+  html+=`<p>첫 검사 ${r.first.total}점 → 최근 ${r.retest.total}점 · ${r.first.incomplete||r.retest.incomplete?'미완료 기록 포함 · 개선 판단 보류':'두 기록 측정 완료'}</p>${metricComparison(r.first.run,r.retest.run)}<details><summary>전체 측정 지표와 조건 보기</summary><div class="tablewrap"><table><thead><tr><th>지표</th><th>교육 전</th><th>교육 후</th></tr></thead><tbody>${labels.map(label=>`<tr><td>${esc(label)}</td><td>${esc(String(r.first.rows.find(x=>x[0]===label)?.[1]??'미측정'))}</td><td>${esc(String(r.retest.rows.find(x=>x[0]===label)?.[1]??'미측정'))}</td></tr>`).join('')}</tbody></table></div></details>`;
+ });html+='</div><div class="panel"><h3>내 주행 기록 리플레이</h3><p>노란색은 내 차입니다. 저장된 차량·보행자 위치와 페달 입력을 위에서 본 화면으로 재생하며 점수를 다시 계산하지 않습니다. 기록은 새로고침하면 지워집니다.</p><label for="replaySelect">주행 선택</label><select id="replaySelect" style="font:inherit;width:100%;padding:12px">';
+ done.forEach(s=>{const r=results[s.id];[['first','첫 검사'],...(r.retest?[['retest','최근 재평가']]:[])].forEach(([k,label])=>{if(r[k].run)html+=`<option value="${s.id}:${k}">${s.name} · ${label}</option>`})});
+ html+='</select><canvas id="replayCanvas" width="800" height="600" aria-label="기록 기반 주행 리플레이"></canvas><p id="replayStatus" role="status"></p><label for="replaySeek">주행 시점 이동</label><input id="replaySeek" type="range" min="0" max="0" value="0" step="1"><div class="btns"><button id="replayPlay">재생</button><button id="replayPause">일시정지</button><label>재생 속도 <select id="replaySpeed"><option value="0.25">0.25배</option><option value="0.5" selected>0.5배</option><option value="1">1배</option></select></label></div><div id="replayEvents" class="replayMarkers"></div><div id="brakingDetails"></div><p class="note">학습용 시뮬레이션이며 실제 운전 적격성 판정이 아닙니다.</p></div>';
+ $('learningDetails').innerHTML=html;
+ $('replaySelect').onchange=loadReplay;
+ $('replaySeek').oninput=()=>{stopReplay();paintReplay(+$('replaySeek').value)};
+ $('replayPause').onclick=stopReplay;
+ $('replayPlay').onclick=playReplay;
+ loadReplay();
+}
+function loadReplay(){
+ stopReplay();const [id,k]=$('replaySelect').value.split(':');replayRun=results[id]?.[k]?.run;
+ if(!replayRun)return;
+ $('replaySeek').max=replayRun.frames.length-1;
+ $('replayEvents').innerHTML=runEvents(replayRun).map((e,i)=>`<button class="tool" id="replay-event-${i}">${esc(e.label)} ${e.t.toFixed(1)}초</button>`).join('');
+ runEvents(replayRun).forEach((e,i)=>{$('replay-event-'+i).onclick=()=>{stopReplay();paintReplay(Math.max(0,replayRun.frames.findIndex(f=>f.state.t>=e.t)-10));}});
+ $('brakingDetails').innerHTML=brakingHTML(replayRun);paintReplay(0);
+}
+function paintReplay(index){
+ if(!replayRun)return;
+ index=Math.max(0,Math.min(index,replayRun.frames.length-1));const f=replayRun.frames[index];
+ const savedDown=keys.down;keys.down=f.down;
+ try{SIM[replayRun.id].minimap(f.state);}finally{keys.down=savedDown;}
+ const out=$('replayCanvas').getContext('2d');out.clearRect(0,0,800,600);out.drawImage($('cv'),0,0,800,600);
+ $('replaySeek').value=index;
+ const happened=runEvents(replayRun).filter(e=>e.t<=f.state.t).map(e=>e.label).join(' · ');
+ $('replayStatus').textContent=`${f.state.t.toFixed(1)}초 / ${replayRun.frames.at(-1).state.t.toFixed(1)}초 · ${replayRun.weather.name} · ${(f.state.v*CONFIG.kmhPerPx).toFixed(1)}km/h · 가속 ${f.up?'누름':'뗌'} · 브레이크 ${f.down?'누름':'뗌'} · ${happened||'위험 발생 전'}${f.state.m.crashCar||f.state.m.crashPed||f.state.m.crashWall?' · 충돌 기록':''}`;
+}
+function playReplay(){
+ stopReplay();if(!replayRun)return;let i=+$('replaySeek').value;
+ if(i>=replayRun.frames.length-1)i=0;paintReplay(i);
+ let t=replayRun.frames[i].state.t,last=performance.now();
+ function tick(now){t+=(now-last)/1000*+$('replaySpeed').value;last=now;while(i<replayRun.frames.length-1&&replayRun.frames[i+1].state.t<=t)i++;paintReplay(i);if(i<replayRun.frames.length-1)replayTimer=requestAnimationFrame(tick);else replayTimer=0;}
+ replayTimer=requestAnimationFrame(tick);
+}
+
 /* ---------- 버튼 연결 ---------- */
 $("scenarioList").innerHTML = SCENARIOS.map(s =>
   `<li><span>${s.name}</span><span class="tag ${s.ready ? "ok" : "wait"}">${s.ready ? "체험 가능" : "준비 중"}</span></li>`).join("");
@@ -2083,7 +2183,7 @@ function openIntro(msg) {
 }
 $("btnStart").onclick = () => { SND.ensure(); beep(660, 0.08); show("guide"); speak("위쪽 화살표는 가속 페달, 아래쪽 화살표는 브레이크 페달입니다. 핸들은 자동으로 돌아갑니다."); };
 $("btnGuideNext").onclick = () => { renderCheck(); show("check"); speak("운전 전 건강 자가 점검입니다. 해당하는 것에 예를 눌러 주세요. 점수에는 들어가지 않습니다."); };
-$("btnCheckNext").onclick = () => { for (const k in results) delete results[k]; current = { id: 1, retest: false, practice: false }; openIntro(); };
+$("btnCheckNext").onclick = () => { const raw=$("expectedScore").value.trim(); const n=Number(raw); if(raw && (!Number.isInteger(n)||n<0||n>100)) {$("expectedError").textContent="0~100 사이의 정수를 입력하거나 빈칸으로 두세요.";return;} expectedScore=raw ? n : null; $("expectedError").textContent=""; for (const k in results) delete results[k]; current = { id: 1, retest: false, practice: false }; openIntro(); };
 $("btnPractice").onclick = () => { current.practice = true; startDrive(); };
 $("btnGo").onclick = () => { current.practice = false; startDrive(); };
 $("btnEdu").onclick = () => renderEdu();
